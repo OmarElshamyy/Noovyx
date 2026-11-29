@@ -8,7 +8,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { getSupabaseBrowserClient } from "../lib/supabase/client";
 import { getDataBackendMode } from "../lib/supabase/env";
-import type { CartItem, GuestOrderTrackingResult, Product, ProductCategory } from "../types";
+import type { CartItem, GuestOrderTrackingResult, Product, ProductCategory, ProductVariant } from "../types";
 import { AnnouncementBar } from "./components/AnnouncementBar";
 import { SearchBar } from "./components/SearchBar";
 import { useRecentlyViewed, RecentlyViewedSection } from "./components/RecentlyViewed";
@@ -136,6 +136,7 @@ export function Storefront({
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>(undefined);
   const [heroImages, setHeroImages] = useState<string[]>([
     "/products/kz-castor-bass.png",
     "/products/kz-zsn-pro-x.png",
@@ -158,8 +159,9 @@ export function Storefront({
   const [submittedOrder, setSubmittedOrder] = useState<SubmittedOrder | null>(null);
   const isSubmittingRef = useRef(false);
 
-  function handleViewProduct(p: Product) {
+  function handleViewProduct(p: Product, variantId?: string) {
     trackView(p.id);
+    setSelectedVariantId(variantId);
     setSelectedProduct(p);
   }
 
@@ -213,7 +215,7 @@ export function Storefront({
   );
 
   const subtotal = useMemo(
-    () => cart.reduce((total, item) => total + item.product.price * item.quantity, 0),
+    () => cart.reduce((total, item) => total + getCartUnitPrice(item) * item.quantity, 0),
     [cart],
   );
 
@@ -275,6 +277,17 @@ export function Storefront({
           .on(
             "postgres_changes",
             { event: "*", schema: "public", table: "products" },
+            () => {
+              getPublicProducts()
+                .then((fresh) => {
+                  if (isMounted) setCatalogProducts(fresh.filter((p) => p.isActive === true));
+                })
+                .catch(() => {});
+            },
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "product_variants" },
             () => {
               getPublicProducts()
                 .then((fresh) => {
@@ -352,27 +365,33 @@ export function Storefront({
     return () => clearInterval(timer);
   }, [isShuffle, heroImages.length, shuffleInterval]);
 
-  function addToCart(product: Product, quantity = 1) {
-    if (!product.inStock || product.stockQuantity < 1) {
+  function addToCart(product: Product, quantity = 1, variant?: ProductVariant) {
+    const activeVariants = getActiveVariants(product);
+    const chosenVariant = variant ?? (activeVariants.length > 0 ? getDefaultVariant(product) : undefined);
+    const availableStock = chosenVariant ? chosenVariant.stockQuantity : product.stockQuantity;
+    const isAvailable = chosenVariant ? chosenVariant.inStock : product.inStock;
+
+    if (!isAvailable || availableStock < 1) {
       return;
     }
 
-    const safeQuantity = Math.min(Math.max(Math.trunc(quantity), 1), product.stockQuantity);
+    const safeQuantity = Math.min(Math.max(Math.trunc(quantity), 1), availableStock);
+    const targetKey = getCartLineKey(product.id, chosenVariant?.id);
 
     setCart((current) => {
-      const existing = current.find((item) => item.product.id === product.id);
+      const existing = current.find((item) => getCartLineKey(item.product.id, item.variant?.id) === targetKey);
 
       if (existing) {
-        const nextQuantity = Math.min(existing.quantity + safeQuantity, product.stockQuantity);
+        const nextQuantity = Math.min(existing.quantity + safeQuantity, availableStock);
 
         return current.map((item) =>
-          item.product.id === product.id
-            ? { ...item, quantity: nextQuantity }
+          getCartLineKey(item.product.id, item.variant?.id) === targetKey
+            ? { ...item, variant: chosenVariant, quantity: nextQuantity }
             : item,
         );
       }
 
-      return [...current, { product, quantity: safeQuantity }];
+      return [...current, { product, variant: chosenVariant, quantity: safeQuantity }];
     });
     setIsCartOpen(true);
     setLastAddedProductId(product.id);
@@ -423,27 +442,30 @@ export function Storefront({
     }
   }
 
-  function updateQuantity(productId: string, quantity: number) {
+  function updateQuantity(lineKey: string, quantity: number) {
     setCart((current) => {
       if (quantity < 1) {
-        return current.filter((item) => item.product.id !== productId);
+        return current.filter((item) => getCartLineKey(item.product.id, item.variant?.id) !== lineKey);
       }
 
       return current.map((item) => {
-        if (item.product.id !== productId) {
+        if (getCartLineKey(item.product.id, item.variant?.id) !== lineKey) {
           return item;
         }
 
+        const maxStock = getCartAvailableStock(item);
         return {
           ...item,
-          quantity: Math.min(quantity, item.product.stockQuantity),
+          quantity: Math.min(quantity, Math.max(maxStock, 1)),
         };
       });
     });
   }
 
-  function removeFromCart(productId: string) {
-    setCart((current) => current.filter((item) => item.product.id !== productId));
+  function removeFromCart(lineKey: string) {
+    setCart((current) =>
+      current.filter((item) => getCartLineKey(item.product.id, item.variant?.id) !== lineKey),
+    );
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -642,7 +664,7 @@ export function Storefront({
                       product={product}
                       onView={handleViewProduct}
                       isRecentlyAdded={lastAddedProductId === product.id}
-                      onAddToCart={(p) => addToCart(p, 1)}
+                      onAddToCart={(p, v) => addToCart(p, 1, v)}
                     />
                   ))}
               </div>
@@ -689,7 +711,7 @@ export function Storefront({
                       product={product}
                       onView={handleViewProduct}
                       isRecentlyAdded={lastAddedProductId === product.id}
-                      onAddToCart={(p) => addToCart(p, 1)}
+                      onAddToCart={(p, v) => addToCart(p, 1, v)}
                     />
                   ))}
               </div>
@@ -757,7 +779,7 @@ export function Storefront({
                     product={product}
                     onView={handleViewProduct}
                     isRecentlyAdded={lastAddedProductId === product.id}
-                    onAddToCart={(p) => addToCart(p, 1)}
+                    onAddToCart={(p, v) => addToCart(p, 1, v)}
                   />
                 ))}
               </div>
@@ -847,8 +869,12 @@ export function Storefront({
         {selectedProduct ? (
           <ProductDetailsModal
             catalogProducts={catalogProducts}
+            initialVariantId={selectedVariantId}
             onAddToCart={addToCart}
-            onClose={() => setSelectedProduct(null)}
+            onClose={() => {
+              setSelectedProduct(null);
+              setSelectedVariantId(undefined);
+            }}
             onViewProduct={handleViewProduct}
             product={selectedProduct}
           />
@@ -865,18 +891,37 @@ function ProductCard({
   onAddToCart,
 }: {
   product: Product;
-  onView: (product: Product) => void;
+  onView: (product: Product, variantId?: string) => void;
   isRecentlyAdded: boolean;
-  onAddToCart?: (product: Product) => void;
+  onAddToCart?: (product: Product, variant?: ProductVariant) => void;
 }) {
-  const images = useMemo(() => getProductImages(product), [product]);
+  const activeVariants = useMemo(() => getActiveVariants(product), [product]);
+  const defaultVariant = useMemo(() => getDefaultVariant(product), [product]);
+  const [selectedVariantId, setSelectedVariantId] = useState<string>(defaultVariant?.id || "");
+
+  useEffect(() => {
+    setSelectedVariantId((curr) => {
+      if (curr && activeVariants.some((v) => v.id === curr)) return curr;
+      return defaultVariant?.id || "";
+    });
+  }, [activeVariants, defaultVariant]);
+
+  const activeVariant = useMemo(
+    () => activeVariants.find((v) => v.id === selectedVariantId) ?? defaultVariant,
+    [activeVariants, defaultVariant, selectedVariantId],
+  );
+
+  const images = useMemo(() => getProductImages(product, activeVariant), [product, activeVariant]);
   const mainImage = images[0] ?? "";
   const hoverImage = images[1] ?? "";
-  const stockAlert = getStockAlert(product);
+  const displayPrice = activeVariant?.priceOverride ?? product.price;
+  const displayInStock = activeVariant ? activeVariant.inStock : product.inStock;
+  const displayStockQty = activeVariant ? activeVariant.stockQuantity : product.stockQuantity;
+  const stockAlert = getStockAlert(product, activeVariant);
 
   const cardRef = useRevealOnScroll<HTMLElement>();
 
-  const openProduct = () => onView(product);
+  const openProduct = () => onView(product, activeVariant?.id);
   const openProductFromKeyboard = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -951,8 +996,8 @@ function ProductCard({
       <div className="kz-card-body">
         <div className="kz-card-meta-top">
           <span className="kz-card-category">{product.category}</span>
-          <span className={`kz-card-stock-dot ${product.inStock ? "in" : "out"}`}>
-            {product.inStock ? "In stock" : "Out of stock"}
+          <span className={`kz-card-stock-dot ${displayInStock ? "in" : "out"}`}>
+            {displayInStock ? "In stock" : "Out of stock"}
           </span>
         </div>
         <h3 className="kz-card-title">
@@ -962,7 +1007,7 @@ function ProductCard({
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
                 e.preventDefault();
                 e.stopPropagation();
-                onView(product);
+                onView(product, activeVariant?.id);
               }
             }}
           >
@@ -970,12 +1015,37 @@ function ProductCard({
           </a>
         </h3>
 
-        {product.specs && product.specs.length > 0 ? (
+        {activeVariants.length > 0 ? (
+          <div
+            className="kz-card-versions"
+            role="group"
+            aria-label={`Select version for ${product.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {activeVariants.map((variant) => {
+              const isSelected = activeVariant?.id === variant.id;
+              return (
+                <button
+                  key={variant.id}
+                  type="button"
+                  className={`kz-version-pill ${isSelected ? "active" : ""} ${!variant.inStock ? "out" : ""}`}
+                  aria-pressed={isSelected}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedVariantId(variant.id);
+                  }}
+                >
+                  {variant.title}
+                </button>
+              );
+            })}
+          </div>
+        ) : product.specs && product.specs.length > 0 ? (
           <p className="kz-card-spec-line">{product.specs.slice(0, 2).join(" · ")}</p>
         ) : null}
 
         <div className="kz-card-price-row">
-          <span className="kz-card-sale-price">{formatCurrency(product.price)}</span>
+          <span className="kz-card-sale-price">{formatCurrency(displayPrice)}</span>
         </div>
 
         <div className="kz-card-actions">
@@ -985,7 +1055,7 @@ function ProductCard({
               className="kz-card-details-btn"
               onClick={(e) => {
                 e.stopPropagation();
-                onView(product);
+                onView(product, activeVariant?.id);
               }}
               aria-label={`View details for ${product.name}`}
             >
@@ -998,12 +1068,12 @@ function ProductCard({
             onClick={(e) => {
               e.stopPropagation();
               if (onAddToCart) {
-                onAddToCart(product);
+                onAddToCart(product, activeVariant);
               } else {
-                onView(product);
+                onView(product, activeVariant?.id);
               }
             }}
-            disabled={!product.inStock}
+            disabled={!displayInStock || displayStockQty < 1}
           >
             {isRecentlyAdded ? (
               <span className="kz-card-added-label">
@@ -1012,7 +1082,7 @@ function ProductCard({
                 </svg>
                 Added
               </span>
-            ) : product.inStock ? (
+            ) : displayInStock && displayStockQty > 0 ? (
               "Add to cart"
             ) : (
               "Out of stock"
@@ -1062,19 +1132,50 @@ function useRevealOnScroll<T extends HTMLElement>() {
   return ref;
 }
 
-function getStockAlert(product: Product) {
-  if (!product.inStock || product.stockQuantity < 1) {
+function getActiveVariants(product: Product): ProductVariant[] {
+  if (!Array.isArray(product.variants) || product.variants.length === 0) return [];
+  return [...product.variants]
+    .filter((v) => v && v.isActive !== false && v.title.trim().length > 0)
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+}
+
+function getDefaultVariant(product: Product): ProductVariant | undefined {
+  const active = getActiveVariants(product);
+  if (active.length === 0) return undefined;
+  return active.find((v) => v.inStock && v.stockQuantity > 0) ?? active[0];
+}
+
+function getCartLineKey(productId: string, variantId?: string): string {
+  return `${productId}::${variantId || ""}`;
+}
+
+function getCartUnitPrice(item: CartItem): number {
+  return item.variant?.priceOverride ?? item.product.price;
+}
+
+function getCartAvailableStock(item: CartItem): number {
+  return item.variant ? item.variant.stockQuantity : item.product.stockQuantity;
+}
+
+function getStockAlert(product: Product, variant?: ProductVariant) {
+  const inStock = variant ? variant.inStock : product.inStock;
+  const stockQuantity = variant ? variant.stockQuantity : product.stockQuantity;
+  if (!inStock || stockQuantity < 1) {
     return { label: "Out of stock", type: "out" };
   }
 
-  if (product.stockQuantity <= product.lowStockThreshold) {
+  if (stockQuantity <= product.lowStockThreshold) {
     return { label: "Low stock", type: "low" };
   }
 
   return null;
 }
 
-function getProductImages(product: Product) {
+function getProductImages(product: Product, variant?: ProductVariant) {
+  const variantUrls = (variant?.imageUrls || []).filter(Boolean);
+  if (variantUrls.length > 0) {
+    return variantUrls;
+  }
   const urls = (product.imageUrls || []).filter(Boolean);
   const main = (product.imageUrl || "").trim();
   if (urls.length === 0) {
@@ -1131,15 +1232,15 @@ function ProductVisualFrame({
   );
 }
 
-function ProductGallery({ product }: { product: Product }) {
-  const images = useMemo(() => getProductImages(product), [product]);
+function ProductGallery({ product, variant }: { product: Product; variant?: ProductVariant }) {
+  const images = useMemo(() => getProductImages(product, variant), [product, variant]);
   const [activeIndex, setActiveIndex] = useState(0);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [product.id]);
+  }, [product.id, variant?.id]);
 
   const activeImage = images[activeIndex] ?? images[0] ?? "";
 
@@ -1270,16 +1371,25 @@ function ProductGallery({ product }: { product: Product }) {
 function ProductDetailsModal({
   product,
   catalogProducts,
+  initialVariantId,
   onAddToCart,
   onViewProduct,
   onClose,
 }: {
   product: Product;
   catalogProducts: Product[];
-  onAddToCart: (product: Product, quantity?: number) => void;
-  onViewProduct: (product: Product) => void;
+  initialVariantId?: string;
+  onAddToCart: (product: Product, quantity?: number, variant?: ProductVariant) => void;
+  onViewProduct: (product: Product, variantId?: string) => void;
   onClose: () => void;
 }) {
+  const activeVariants = useMemo(() => getActiveVariants(product), [product]);
+  const defaultVariant = useMemo(() => getDefaultVariant(product), [product]);
+  const [selectedVariantId, setSelectedVariantId] = useState<string>(
+    initialVariantId && activeVariants.some((v) => v.id === initialVariantId)
+      ? initialVariantId
+      : defaultVariant?.id || "",
+  );
   const [quantity, setQuantity] = useState(1);
   const [isClosing, setIsClosing] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
@@ -1288,7 +1398,15 @@ function ProductDetailsModal({
   const historyPushedRef = useRef(false);
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
-  const stockAlert = getStockAlert(product);
+
+  const activeVariant = useMemo(
+    () => activeVariants.find((v) => v.id === selectedVariantId) ?? defaultVariant,
+    [activeVariants, defaultVariant, selectedVariantId],
+  );
+  const displayPrice = activeVariant?.priceOverride ?? product.price;
+  const displayInStock = activeVariant ? activeVariant.inStock : product.inStock;
+  const displayStockQty = activeVariant ? activeVariant.stockQuantity : product.stockQuantity;
+  const stockAlert = getStockAlert(product, activeVariant);
   const relatedProducts = useMemo(
     () =>
       catalogProducts
@@ -1301,11 +1419,16 @@ function ProductDetailsModal({
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  // Reset quantity and jump back to top whenever a different product is shown
+  // Reset quantity, selected version, and scroll position whenever product changes
   useEffect(() => {
     setQuantity(1);
+    setSelectedVariantId(
+      initialVariantId && activeVariants.some((v) => v.id === initialVariantId)
+        ? initialVariantId
+        : defaultVariant?.id || "",
+    );
     scrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
-  }, [product.id]);
+  }, [product.id, initialVariantId, activeVariants, defaultVariant]);
 
   const finishClose = useCallback(() => {
     if (closingRef.current) return;
@@ -1393,16 +1516,16 @@ function ProductDetailsModal({
   }, [requestClose]);
 
   function changeQuantity(nextQuantity: number) {
-    setQuantity(Math.min(Math.max(nextQuantity, 1), Math.max(product.stockQuantity, 1)));
+    setQuantity(Math.min(Math.max(nextQuantity, 1), Math.max(displayStockQty, 1)));
   }
 
   function addSelectedQuantity() {
-    if (!product.inStock) return;
-    onAddToCart(product, quantity);
+    if (!displayInStock || displayStockQty < 1) return;
+    onAddToCart(product, quantity, activeVariant);
     requestClose();
   }
 
-  const addLabel = product.inStock ? "Add to cart" : "Out of stock";
+  const addLabel = displayInStock && displayStockQty > 0 ? "Add to cart" : "Out of stock";
 
   return (
     <div
@@ -1438,14 +1561,44 @@ function ProductDetailsModal({
 
         <div className="pdm-scroll" ref={scrollRef}>
           <div className="product-modal-top">
-            <ProductGallery product={product} />
+            <ProductGallery product={product} variant={activeVariant} />
             <div className="purchase-panel">
               <p className="category-label">{product.category}</p>
               <h2 id="pdm-product-title">{product.name}</h2>
-              <strong className="detail-price">{formatCurrency(product.price)}</strong>
+              <strong className="detail-price">{formatCurrency(displayPrice)}</strong>
               <p className={stockAlert ? `detail-stock ${stockAlert.type}` : "detail-stock in"}>
                 {stockAlert ? stockAlert.label : "In stock"}
               </p>
+              {activeVariants.length > 0 ? (
+                <div className="pdm-versions-group" role="group" aria-label={`Choose version for ${product.name}`}>
+                  <span className="pdm-versions-label">
+                    Version: <strong>{activeVariant?.title}</strong>
+                  </span>
+                  <div className="pdm-versions-grid">
+                    {activeVariants.map((variant) => {
+                      const isSelected = activeVariant?.id === variant.id;
+                      const vPrice = variant.priceOverride ?? product.price;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          className={`pdm-version-btn ${isSelected ? "active" : ""} ${!variant.inStock ? "out" : ""}`}
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setSelectedVariantId(variant.id);
+                            setQuantity(1);
+                          }}
+                        >
+                          <span className="pdm-version-name">{variant.title}</span>
+                          <span className="pdm-version-price">
+                            {variant.inStock ? formatCurrency(vPrice) : "Out of stock"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
               <p className="detail-summary">{product.description}</p>
               <div className="detail-quantity">
                 <span>Quantity</span>
@@ -1469,7 +1622,7 @@ function ProductDetailsModal({
               </div>
               <button
                 className="primary-button wide pdm-desktop-add"
-                disabled={!product.inStock}
+                disabled={!displayInStock || displayStockQty < 1}
                 type="button"
                 onClick={addSelectedQuantity}
               >
@@ -1525,9 +1678,10 @@ function ProductDetailsModal({
         {/* Mobile sticky purchase bar */}
         <footer className="pdm-mobile-bar">
           <div className="pdm-mobile-price">
-            <strong>{formatCurrency(product.price * quantity)}</strong>
+            <strong>{formatCurrency(displayPrice * quantity)}</strong>
             <small>
-              {quantity} × {formatCurrency(product.price)}
+              {activeVariant ? `${activeVariant.title} · ` : ""}
+              {quantity} × {formatCurrency(displayPrice)}
             </small>
           </div>
           <div className="quantity-controls pdm-qty">
@@ -1541,7 +1695,7 @@ function ProductDetailsModal({
           </div>
           <button
             className="primary-button pdm-mobile-add"
-            disabled={!product.inStock}
+            disabled={!displayInStock || displayStockQty < 1}
             type="button"
             onClick={addSelectedQuantity}
           >
@@ -1981,57 +2135,67 @@ function OrderItemsList({
   onRemove,
 }: {
   cart: CartItem[];
-  onUpdateQuantity: (productId: string, quantity: number) => void;
-  onRemove: (productId: string) => void;
+  onUpdateQuantity: (lineKey: string, quantity: number) => void;
+  onRemove: (lineKey: string) => void;
 }) {
   return (
     <div className="checkout-items-list" role="list">
-      {cart.map((item) => (
-        <article className="checkout-item-row" key={item.product.id} role="listitem">
-          <ProductThumb product={item.product} />
-          <div className="checkout-item-info">
-            <div className="checkout-item-header">
-              <h4 className="checkout-item-name">{item.product.name}</h4>
-              <strong className="checkout-item-total">
-                {formatCurrency(item.product.price * item.quantity)}
-              </strong>
-            </div>
-            <div className="checkout-item-meta">
-              <span className="checkout-item-cat">{item.product.category}</span>
-              <span className="checkout-item-unit-price">
-                {formatCurrency(item.product.price)} each
-              </span>
-            </div>
-            <div className="checkout-item-actions">
-              <div className="quantity-controls compact" aria-label={`Quantity for ${item.product.name}`}>
+      {cart.map((item) => {
+        const lineKey = getCartLineKey(item.product.id, item.variant?.id);
+        const unitPrice = getCartUnitPrice(item);
+        const maxStock = getCartAvailableStock(item);
+        return (
+          <article className="checkout-item-row" key={lineKey} role="listitem">
+            <ProductThumb product={item.product} variant={item.variant} />
+            <div className="checkout-item-info">
+              <div className="checkout-item-header">
+                <h4 className="checkout-item-name">
+                  {item.product.name}
+                  {item.variant ? (
+                    <span className="checkout-item-variant"> · {item.variant.title}</span>
+                  ) : null}
+                </h4>
+                <strong className="checkout-item-total">
+                  {formatCurrency(unitPrice * item.quantity)}
+                </strong>
+              </div>
+              <div className="checkout-item-meta">
+                <span className="checkout-item-cat">{item.product.category}</span>
+                <span className="checkout-item-unit-price">
+                  {formatCurrency(unitPrice)} each
+                </span>
+              </div>
+              <div className="checkout-item-actions">
+                <div className="quantity-controls compact" aria-label={`Quantity for ${item.product.name}`}>
+                  <button
+                    aria-label={`Decrease ${item.product.name} quantity`}
+                    type="button"
+                    onClick={() => onUpdateQuantity(lineKey, item.quantity - 1)}
+                  >
+                    -
+                  </button>
+                  <span className="qty-number">{item.quantity}</span>
+                  <button
+                    aria-label={`Increase ${item.product.name} quantity`}
+                    type="button"
+                    disabled={item.quantity >= maxStock}
+                    onClick={() => onUpdateQuantity(lineKey, item.quantity + 1)}
+                  >
+                    +
+                  </button>
+                </div>
                 <button
-                  aria-label={`Decrease ${item.product.name} quantity`}
+                  className="checkout-remove-btn"
                   type="button"
-                  onClick={() => onUpdateQuantity(item.product.id, item.quantity - 1)}
+                  onClick={() => onRemove(lineKey)}
                 >
-                  -
-                </button>
-                <span className="qty-number">{item.quantity}</span>
-                <button
-                  aria-label={`Increase ${item.product.name} quantity`}
-                  type="button"
-                  disabled={item.quantity >= item.product.stockQuantity}
-                  onClick={() => onUpdateQuantity(item.product.id, item.quantity + 1)}
-                >
-                  +
+                  Remove
                 </button>
               </div>
-              <button
-                className="checkout-remove-btn"
-                type="button"
-                onClick={() => onRemove(item.product.id)}
-              >
-                Remove
-              </button>
             </div>
-          </div>
-        </article>
-      ))}
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -2160,20 +2324,27 @@ function OrderConfirmationView({
         </div>
 
         <div className="recap-items-table">
-          {order.items.map((item) => (
-            <div className="recap-item-line" key={item.product.id}>
-              <div className="recap-item-name-group">
-                <ProductThumb product={item.product} />
-                <div>
-                  <strong>{item.product.name}</strong>
-                  <span className="recap-item-qty">Qty: {item.quantity} × {formatCurrency(item.product.price)}</span>
+          {order.items.map((item) => {
+            const lineKey = getCartLineKey(item.product.id, item.variant?.id);
+            const unitPrice = getCartUnitPrice(item);
+            return (
+              <div className="recap-item-line" key={lineKey}>
+                <div className="recap-item-name-group">
+                  <ProductThumb product={item.product} variant={item.variant} />
+                  <div>
+                    <strong>
+                      {item.product.name}
+                      {item.variant ? ` (${item.variant.title})` : ""}
+                    </strong>
+                    <span className="recap-item-qty">Qty: {item.quantity} × {formatCurrency(unitPrice)}</span>
+                  </div>
                 </div>
+                <strong className="recap-item-total">
+                  {formatCurrency(unitPrice * item.quantity)}
+                </strong>
               </div>
-              <strong className="recap-item-total">
-                {formatCurrency(item.product.price * item.quantity)}
-              </strong>
-            </div>
-          ))}
+            );
+          })}
           <div className="recap-subtotal-line">
             <span>Subtotal</span>
             <strong>{formatCurrency(order.subtotal)}</strong>
@@ -2193,7 +2364,7 @@ function OrderConfirmationView({
         <a
           className="secondary-link whatsapp-support-link"
           href={`https://wa.me/?text=${encodeURIComponent(
-            `Hi Noovyx, I just submitted order request #${order.orderId} for ${order.items.map((i) => `${i.quantity}x ${i.product.name}`).join(", ")}. Please confirm my order.`
+            `Hi Noovyx, I just submitted order request #${order.orderId} for ${order.items.map((i) => `${i.quantity}x ${i.product.name}${i.variant ? ` (${i.variant.title})` : ""}`).join(", ")}. Please confirm my order.`
           )}`}
           target="_blank"
           rel="noopener noreferrer"
@@ -2324,8 +2495,8 @@ function EmptyCartView({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ProductThumb({ product }: { product: Product }) {
-  const imagePath = getProductImages(product)[0] ?? "";
+function ProductThumb({ product, variant }: { product: Product; variant?: ProductVariant }) {
+  const imagePath = getProductImages(product, variant)[0] ?? "";
 
   return (
     <div className="product-thumb">

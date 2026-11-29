@@ -33,7 +33,7 @@ import {
   saveProduct,
   saveProductsBatch,
 } from "../../productService";
-import type { AdminOrder, OrderStatus, Product, ProductCategory } from "../../types";
+import type { AdminOrder, OrderStatus, Product, ProductCategory, ProductVariant } from "../../types";
 import {
   DEFAULT_STOREFRONT_CONFIG,
   loadStorefrontConfig,
@@ -367,6 +367,8 @@ export default function AdminPage() {
   const [failedLoginCount, setFailedLoginCount] = useState<number>(0);
   const [loginLockedUntil, setLoginLockedUntil] = useState<number>(0);
   const [loginError, setLoginError] = useState<string>("");
+  const [variantUrlDrafts, setVariantUrlDrafts] = useState<Record<number, string>>({});
+  const [previewVariantIdx, setPreviewVariantIdx] = useState<number>(0);
 
   const hasAdminAccess = adminState === "claim" || adminState === "document";
 
@@ -963,30 +965,51 @@ export default function AdminPage() {
     });
     setSpecText(preset.defaultSpecs.join("\n"));
     setUrlDraft("");
+    setVariantUrlDrafts({});
+    setPreviewVariantIdx(0);
     setActiveTab("quick-add");
   }
 
   function cloneProduct(product: Product) {
     const copyName = `${product.name} (Copy)`;
     const copySlug = slugify(`${product.slug}-copy-${Date.now().toString().slice(-4)}`);
+    const clonedVariants = (product.variants || []).map((v, idx) => ({
+      ...v,
+      id: "",
+      productId: copySlug,
+      sku: undefined,
+      position: idx,
+    }));
     setEditingProduct({
       ...product,
       id: copySlug,
       slug: copySlug,
       name: copyName,
       stockQuantity: Math.max(1, product.stockQuantity),
+      variants: clonedVariants,
+      hasVariants: clonedVariants.length > 0,
       featured: false,
     });
     setSpecText(product.specs.join("\n"));
     setUrlDraft("");
+    setVariantUrlDrafts({});
+    setPreviewVariantIdx(0);
     setActiveTab("quick-add");
     showToast("success", `Cloned "${product.name}". Edit details and click Save.`);
   }
 
   function selectForEdit(product: Product) {
-    setEditingProduct(product);
+    setEditingProduct({
+      ...product,
+      variants: (product.variants || []).map((v) => ({
+        ...v,
+        imageUrls: Array.isArray(v.imageUrls) ? [...v.imageUrls] : [],
+      })),
+    });
     setSpecText(product.specs.join("\n"));
     setUrlDraft("");
+    setVariantUrlDrafts({});
+    setPreviewVariantIdx(0);
     setActiveTab("quick-add");
   }
 
@@ -1094,6 +1117,160 @@ export default function AdminPage() {
     });
   }
 
+  // --- Product Versions / Variants Helpers ---
+
+  function addProductVersion(presetTitle = "") {
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+      const nextIdx = list.length;
+      const defaultTitle = presetTitle || `Version ${nextIdx + 1}`;
+      const newVariant: ProductVariant = {
+        id: "",
+        productId: prev.id || prev.slug || "",
+        title: defaultTitle,
+        options: { version: defaultTitle },
+        priceOverride: prev.price > 0 ? prev.price : 0,
+        imageUrls: [],
+        stockQuantity: Math.max(1, prev.stockQuantity || 5),
+        inStock: true,
+        isActive: true,
+        position: nextIdx,
+      };
+      const nextList = [...list, newVariant];
+      setPreviewVariantIdx(nextList.length - 1);
+      return {
+        ...prev,
+        hasVariants: true,
+        variants: nextList,
+      };
+    });
+  }
+
+  function updateProductVersion(index: number, patch: Partial<ProductVariant>) {
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+      if (!list[index]) return prev;
+      const updated: ProductVariant = {
+        ...list[index],
+        ...patch,
+      };
+      if (patch.title !== undefined) {
+        updated.options = { ...(updated.options || {}), version: patch.title };
+      }
+      if (patch.stockQuantity !== undefined) {
+        updated.stockQuantity = Math.max(0, Math.trunc(Number(patch.stockQuantity) || 0));
+        updated.inStock = updated.stockQuantity > 0;
+      }
+      list[index] = updated;
+      return {
+        ...prev,
+        hasVariants: list.length > 0,
+        variants: list,
+      };
+    });
+  }
+
+  function removeProductVersion(index: number) {
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+      const nextList = list
+        .filter((_, idx) => idx !== index)
+        .map((v, idx) => ({ ...v, position: idx }));
+      setPreviewVariantIdx((curr) => Math.max(0, Math.min(curr, nextList.length - 1)));
+      return {
+        ...prev,
+        hasVariants: nextList.length > 0,
+        variants: nextList,
+      };
+    });
+  }
+
+  function moveProductVersion(index: number, dir: "up" | "down") {
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+      const target = dir === "up" ? index - 1 : index + 1;
+      if (target < 0 || target >= list.length) return prev;
+      const temp = list[index];
+      list[index] = list[target];
+      list[target] = temp;
+      return {
+        ...prev,
+        variants: list.map((v, idx) => ({ ...v, position: idx })),
+      };
+    });
+  }
+
+  async function handleVariantFilesSelected(index: number, files: FileList | null) {
+    if (!files || files.length === 0) return;
+    try {
+      const newUrls: string[] = [];
+      const folder = `${editingProduct.id || editingProduct.slug || slugify(editingProduct.name) || "catalog"}/versions`;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (!file.type.startsWith("image/")) continue;
+        if (backendMode === "supabase" || backendMode === "hybrid") {
+          const { publicUrl } = await uploadImageToSupabaseStorage(file, {
+            bucket: "product-images",
+            folder,
+          });
+          newUrls.push(publicUrl);
+        } else {
+          const dataUrl = await compressImageFile(file);
+          newUrls.push(dataUrl);
+        }
+      }
+      if (newUrls.length > 0) {
+        setEditingProduct((prev) => {
+          const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+          const target = list[index];
+          if (!target) return prev;
+          const combined = Array.from(new Set([...(target.imageUrls || []), ...newUrls])).slice(0, 8);
+          list[index] = { ...target, imageUrls: combined };
+          return { ...prev, variants: list };
+        });
+        showToast("success", `Uploaded ${newUrls.length} version image(s).`);
+      }
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Error uploading version image.");
+    }
+  }
+
+  function addVariantUrlImage(index: number) {
+    const normalized = normalizeImagePath(variantUrlDrafts[index] || "");
+    if (!normalized) return;
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+      const target = list[index];
+      if (!target) return prev;
+      const combined = Array.from(new Set([...(target.imageUrls || []), normalized])).slice(0, 8);
+      list[index] = { ...target, imageUrls: combined };
+      return { ...prev, variants: list };
+    });
+    setVariantUrlDrafts((prev) => ({ ...prev, [index]: "" }));
+    showToast("success", "Version image URL added.");
+  }
+
+  function setVariantMainImage(index: number, url: string) {
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+      const target = list[index];
+      if (!target) return prev;
+      const filtered = (target.imageUrls || []).filter((u) => u !== url);
+      list[index] = { ...target, imageUrls: [url, ...filtered] };
+      return { ...prev, variants: list };
+    });
+  }
+
+  function removeVariantImage(index: number, url: string) {
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.variants) ? [...prev.variants] : [];
+      const target = list[index];
+      if (!target) return prev;
+      list[index] = { ...target, imageUrls: (target.imageUrls || []).filter((u) => u !== url) };
+      return { ...prev, variants: list };
+    });
+  }
+
   function handleDragOver(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setIsDragging(true);
@@ -1130,17 +1307,51 @@ export default function AdminPage() {
         ? [finalImage, ...baseUrls.filter((u) => u !== finalImage)]
         : baseUrls;
 
+      const cleanedVariants: ProductVariant[] = (editingProduct.variants || [])
+        .filter((v) => v && v.title.trim().length > 0)
+        .map((v, idx) => ({
+          ...v,
+          productId,
+          title: v.title.trim(),
+          options: { ...(v.options || {}), version: v.title.trim() },
+          priceOverride:
+            v.priceOverride !== null && v.priceOverride !== undefined && Number.isFinite(Number(v.priceOverride))
+              ? Math.max(0, Math.round(Number(v.priceOverride)))
+              : Math.max(0, Math.round(Number(editingProduct.price) || 0)),
+          imageUrls: (v.imageUrls || []).filter(Boolean).slice(0, 8),
+          stockQuantity: Math.max(0, Math.trunc(Number(v.stockQuantity) || 0)),
+          inStock: Math.max(0, Math.trunc(Number(v.stockQuantity) || 0)) > 0,
+          isActive: v.isActive !== false,
+          position: idx,
+        }));
+
+      const activeVariants = cleanedVariants.filter((v) => v.isActive);
+      const totalVariantStock = activeVariants.reduce((sum, v) => sum + v.stockQuantity, 0);
+      const activeVariantPrices = activeVariants
+        .map((v) => Number(v.priceOverride))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const effectivePrice =
+        activeVariantPrices.length > 0
+          ? Math.min(...activeVariantPrices)
+          : Math.max(0, Number(editingProduct.price));
+      const effectiveStock =
+        cleanedVariants.length > 0
+          ? totalVariantStock
+          : Math.max(0, Math.trunc(editingProduct.stockQuantity));
+
       const payload: Product = {
         ...editingProduct,
         id: productId,
         slug: productId,
-        price: Math.max(0, Number(editingProduct.price)),
-        stockQuantity: Math.max(0, Math.trunc(editingProduct.stockQuantity)),
+        price: effectivePrice,
+        stockQuantity: effectiveStock,
         lowStockThreshold: Math.max(0, Math.trunc(editingProduct.lowStockThreshold || 3)),
-        inStock: editingProduct.stockQuantity > 0,
+        inStock: effectiveStock > 0,
         imageUrl: finalImage,
         imageUrls: finalUrls,
         specs: parsedSpecs,
+        hasVariants: cleanedVariants.length > 0,
+        variants: cleanedVariants,
       };
 
       await saveProduct(payload);
@@ -1929,35 +2140,68 @@ export default function AdminPage() {
                         )}
                         <div className="table-product-info">
                           <strong className="table-product-name">{product.name}</strong>
-                          <span className="table-product-slug">{product.slug}</span>
+                          <span className="table-product-slug">
+                            {product.slug}
+                            {(product.variants?.filter((v) => v.isActive).length || 0) > 0 ? (
+                              <span className="admin-versions-count-pill">
+                                {product.variants!.filter((v) => v.isActive).length} versions
+                              </span>
+                            ) : null}
+                          </span>
                         </div>
                       </div>
                     </td>
                     <td data-label="Category">{product.category}</td>
                     <td data-label="Stock">
-                      <div className="table-stock-stepper">
+                      {product.hasVariants && (product.variants?.length || 0) > 0 ? (
                         <button
                           type="button"
-                          onClick={() => adjustStock(product, -1)}
-                          aria-label={`Reduce stock for ${product.name}`}
-                          title="Reduce stock by 1"
+                          className="table-quick-toggle"
+                          onClick={() => selectForEdit(product)}
+                          title="Manage stock per version in Edit Product"
                         >
-                          -
+                          <span className={`stock-chip ${stockLabel(product).toLowerCase()}`}>
+                            {product.stockQuantity} total
+                          </span>
                         </button>
-                        <span className={`stock-chip ${stockLabel(product).toLowerCase()}`}>
-                          {product.stockQuantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => adjustStock(product, 1)}
-                          aria-label={`Increase stock for ${product.name}`}
-                          title="Increase stock by 1"
-                        >
-                          +
-                        </button>
-                      </div>
+                      ) : (
+                        <div className="table-stock-stepper">
+                          <button
+                            type="button"
+                            onClick={() => adjustStock(product, -1)}
+                            aria-label={`Reduce stock for ${product.name}`}
+                            title="Reduce stock by 1"
+                          >
+                            -
+                          </button>
+                          <span className={`stock-chip ${stockLabel(product).toLowerCase()}`}>
+                            {product.stockQuantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustStock(product, 1)}
+                            aria-label={`Increase stock for ${product.name}`}
+                            title="Increase stock by 1"
+                          >
+                            +
+                          </button>
+                        </div>
+                      )}
                     </td>
-                    <td data-label="Price" className="admin-price-cell">{formatCurrency(product.price)}</td>
+                    <td data-label="Price" className="admin-price-cell">
+                      {(() => {
+                        const activeVars = (product.variants || []).filter((v) => v.isActive);
+                        if (activeVars.length > 1) {
+                          const prices = activeVars.map((v) => v.priceOverride ?? product.price);
+                          const minP = Math.min(...prices);
+                          const maxP = Math.max(...prices);
+                          return minP !== maxP
+                            ? `${formatCurrency(minP)} – ${formatCurrency(maxP)}`
+                            : formatCurrency(minP);
+                        }
+                        return formatCurrency(product.price);
+                      })()}
+                    </td>
                     <td data-label="Visibility">
                       <button
                         className={`table-quick-toggle ${product.isActive ? "is-active" : "is-hidden"}`}
@@ -2113,13 +2357,22 @@ export default function AdminPage() {
                 </label>
                 <label>
                   Stock Quantity
-                  <input
-                    min="0"
-                    type="number"
-                    value={editingProduct.stockQuantity}
-                    onChange={(e) => updateField("stockQuantity", Number(e.target.value))}
-                    required
-                  />
+                  {(editingProduct.variants || []).length > 0 ? (
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${(editingProduct.variants || []).filter((v) => v.isActive).reduce((s, v) => s + (v.stockQuantity || 0), 0)} (from versions)`}
+                      title="Stock is automatically summed from the versions below"
+                    />
+                  ) : (
+                    <input
+                      min="0"
+                      type="number"
+                      value={editingProduct.stockQuantity}
+                      onChange={(e) => updateField("stockQuantity", Number(e.target.value))}
+                      required
+                    />
+                  )}
                 </label>
                 <label>
                   Low Stock Alert
@@ -2212,6 +2465,212 @@ export default function AdminPage() {
                 )}
               </div>
 
+              {/* Product Versions / Editions Manager (Type-C, Bluetooth, Cable, etc.) */}
+              <div className="admin-versions-section">
+                <div className="admin-versions-header">
+                  <div>
+                    <p className="category-label" style={{ marginBottom: "4px" }}>Multi-Version Product</p>
+                    <h3 style={{ margin: 0, fontSize: "1.02rem", color: "#f8fafc" }}>
+                      Product Versions ({(editingProduct.variants || []).length})
+                    </h3>
+                    <p className="field-help" style={{ margin: "4px 0 0" }}>
+                      Add versions like Type-C, Bluetooth, or 3.5mm Cable with separate prices, stock, and photos — all shown inside one storefront product card.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={() => addProductVersion()}
+                  >
+                    + Add Version
+                  </button>
+                </div>
+
+                <div className="admin-version-presets">
+                  {["3.5mm Cable", "Type-C", "Bluetooth", "With Mic", "No Mic"].map((presetName) => (
+                    <button
+                      key={presetName}
+                      type="button"
+                      className="copy-mini-btn"
+                      onClick={() => addProductVersion(presetName)}
+                    >
+                      + {presetName}
+                    </button>
+                  ))}
+                </div>
+
+                {(editingProduct.variants || []).length > 0 ? (
+                  <div className="admin-versions-list">
+                    {(editingProduct.variants || []).map((variant, vIdx) => {
+                      const vImages = variant.imageUrls || [];
+                      return (
+                        <div
+                          key={variant.id || `draft-v-${vIdx}`}
+                          className={`admin-version-card ${variant.isActive ? "" : "is-inactive"}`}
+                        >
+                          <div className="admin-version-card-head">
+                            <span className="admin-version-badge">Version {vIdx + 1}</span>
+                            <div className="admin-version-card-controls">
+                              <label className="admin-version-active-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={variant.isActive !== false}
+                                  onChange={(e) => updateProductVersion(vIdx, { isActive: e.target.checked })}
+                                />
+                                <span>Active</span>
+                              </label>
+                              <button
+                                type="button"
+                                className="copy-mini-btn"
+                                disabled={vIdx === 0}
+                                onClick={() => moveProductVersion(vIdx, "up")}
+                                title="Move up"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                className="copy-mini-btn"
+                                disabled={vIdx === (editingProduct.variants || []).length - 1}
+                                onClick={() => moveProductVersion(vIdx, "down")}
+                                title="Move down"
+                              >
+                                ↓
+                              </button>
+                              <button
+                                type="button"
+                                className="table-delete-btn"
+                                onClick={() => removeProductVersion(vIdx)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="admin-version-fields">
+                            <label>
+                              Version Name (e.g. Type-C, Bluetooth, 3.5mm Cable)
+                              <input
+                                type="text"
+                                value={variant.title}
+                                onChange={(e) => updateProductVersion(vIdx, { title: e.target.value })}
+                                placeholder="e.g. Type-C Edition"
+                                required
+                              />
+                            </label>
+                            <label>
+                              Version Price (EGP)
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={variant.priceOverride ?? editingProduct.price ?? 0}
+                                onChange={(e) =>
+                                  updateProductVersion(vIdx, {
+                                    priceOverride: Math.max(0, Number(e.target.value)),
+                                  })
+                                }
+                                required
+                              />
+                            </label>
+                            <label>
+                              Stock
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={variant.stockQuantity}
+                                onChange={(e) =>
+                                  updateProductVersion(vIdx, {
+                                    stockQuantity: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                                  })
+                                }
+                                required
+                              />
+                            </label>
+                          </div>
+
+                          <div className="admin-version-images-block">
+                            <div className="admin-version-images-bar">
+                              <span className="field-help" style={{ margin: 0 }}>
+                                Version Photos ({vImages.length}) — falls back to main product photos if empty
+                              </span>
+                              <label className="ghost-button admin-version-upload-btn">
+                                Upload Photos
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  multiple
+                                  style={{ display: "none" }}
+                                  onChange={(e) => handleVariantFilesSelected(vIdx, e.target.files)}
+                                />
+                              </label>
+                            </div>
+
+                            <div className="image-url-row" style={{ marginTop: "8px" }}>
+                              <input
+                                value={variantUrlDrafts[vIdx] || ""}
+                                onChange={(e) =>
+                                  setVariantUrlDrafts((prev) => ({ ...prev, [vIdx]: e.target.value }))
+                                }
+                                placeholder="Or paste version image URL (https://...)"
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    addVariantUrlImage(vIdx);
+                                  }
+                                }}
+                              />
+                              <button
+                                className="ghost-button"
+                                type="button"
+                                onClick={() => addVariantUrlImage(vIdx)}
+                              >
+                                Add URL
+                              </button>
+                            </div>
+
+                            {vImages.length > 0 && (
+                              <div className="images-preview-strip">
+                                {vImages.map((vUrl, imgIdx) => (
+                                  <div
+                                    key={vUrl}
+                                    className={`image-preview-card ${imgIdx === 0 ? "is-main" : ""}`}
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img alt="" src={vUrl} />
+                                    {imgIdx === 0 && <span className="badge-main">Main</span>}
+                                    <div className="preview-actions">
+                                      {imgIdx !== 0 && (
+                                        <button
+                                          className="ghost-button"
+                                          type="button"
+                                          onClick={() => setVariantMainImage(vIdx, vUrl)}
+                                        >
+                                          Set Main
+                                        </button>
+                                      )}
+                                      <button
+                                        className="text-button"
+                                        style={{ color: "#fca5a5" }}
+                                        type="button"
+                                        onClick={() => removeVariantImage(vIdx, vUrl)}
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
               {/* Description & Specs */}
               <label>
                 Description (Simple & Sharp)
@@ -2269,27 +2728,59 @@ export default function AdminPage() {
 
           {/* Realtime Live Store Preview Card */}
           <aside className="live-mockup-card">
-            <span className="live-mockup-badge">✦ Live Store Preview</span>
-            <div className="mockup-image-frame">
-              {editingProduct.imageUrl || editingProduct.imageUrls[0] ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  alt={editingProduct.name}
-                  src={editingProduct.imageUrl || editingProduct.imageUrls[0]}
-                />
-              ) : (
-                <span>{editingProduct.image || "KZ"}</span>
-              )}
-            </div>
-            <div className="mockup-details">
-              <span className="category-label">{editingProduct.category}</span>
-              <h3>{editingProduct.name || "Product Name"}</h3>
-              <span className="mockup-price">{formatCurrency(editingProduct.price || 0)}</span>
-              <p>{editingProduct.description || "Product description preview will appear here."}</p>
-            </div>
-            <span className={`stock-chip ${stockLabel(editingProduct).toLowerCase()}`}>
-              {stockLabel(editingProduct)}: {editingProduct.stockQuantity} in stock
-            </span>
+            {(() => {
+              const previewVariants = (editingProduct.variants || []).filter((v) => v.isActive && v.title.trim());
+              const safeIdx = Math.min(previewVariantIdx, Math.max(0, previewVariants.length - 1));
+              const activeVar = previewVariants[safeIdx];
+              const previewImg =
+                (activeVar?.imageUrls && activeVar.imageUrls[0]) ||
+                editingProduct.imageUrl ||
+                editingProduct.imageUrls[0] ||
+                "";
+              const previewPrice = activeVar?.priceOverride ?? editingProduct.price ?? 0;
+              const previewStock = activeVar ? activeVar.stockQuantity : editingProduct.stockQuantity;
+              const previewStockClass =
+                previewStock <= 0 ? "out" : previewStock <= editingProduct.lowStockThreshold ? "low" : "in";
+              const previewStockText =
+                previewStock <= 0 ? "Out of stock" : previewStock <= editingProduct.lowStockThreshold ? "Low stock" : "In stock";
+
+              return (
+                <>
+                  <span className="live-mockup-badge">✦ Live Store Preview</span>
+                  <div className="mockup-image-frame">
+                    {previewImg ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img alt={editingProduct.name} src={previewImg} />
+                    ) : (
+                      <span>{editingProduct.image || "KZ"}</span>
+                    )}
+                  </div>
+                  <div className="mockup-details">
+                    <span className="category-label">{editingProduct.category}</span>
+                    <h3>{editingProduct.name || "Product Name"}</h3>
+                    {previewVariants.length > 0 && (
+                      <div className="kz-card-versions" style={{ marginTop: "4px" }}>
+                        {previewVariants.map((v, idx) => (
+                          <button
+                            key={v.id || `${v.title}-${idx}`}
+                            type="button"
+                            className={`kz-version-pill ${idx === safeIdx ? "active" : ""}`}
+                            onClick={() => setPreviewVariantIdx(idx)}
+                          >
+                            {v.title}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <span className="mockup-price">{formatCurrency(previewPrice)}</span>
+                    <p>{editingProduct.description || "Product description preview will appear here."}</p>
+                  </div>
+                  <span className={`stock-chip ${previewStockClass}`}>
+                    {previewStockText}: {previewStock} in stock
+                  </span>
+                </>
+              );
+            })()}
           </aside>
         </section>
       )}
@@ -2480,9 +2971,13 @@ export default function AdminPage() {
                     </td>
                     <td data-label="Items">
                       <ul className="order-items">
-                        {order.items.map((item) => (
-                          <li key={`${order.id}-${item.productId}`}>
-                            {item.quantity} × {item.name} ({formatCurrency(item.unitPrice)})
+                        {order.items.map((item, idx) => (
+                          <li key={`${order.id}-${item.productId}-${item.variantId || idx}`}>
+                            {item.quantity} × {item.name}
+                            {item.variantTitle ? (
+                              <span className="admin-versions-count-pill">{item.variantTitle}</span>
+                            ) : null}{" "}
+                            ({formatCurrency(item.unitPrice)})
                           </li>
                         ))}
                       </ul>

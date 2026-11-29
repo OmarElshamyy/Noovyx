@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { formatCurrency, products as defaultProducts } from "../../../products";
 import { getPublicProducts } from "../../../productService";
@@ -236,9 +237,9 @@ export default async function ProductDetailPage({
       />
 
       <nav aria-label="Breadcrumb" style={{ marginBottom: "24px", fontSize: "0.88rem", color: "#9fb0cf" }}>
-        <a href="/" style={{ color: "#00e5ff" }}>Noovyx Egypt</a>
+        <Link href="/" style={{ color: "#00e5ff" }}>Noovyx Egypt</Link>
         <span style={{ margin: "0 8px" }}>/</span>
-        <a href="/#catalog" style={{ color: "#9fb0cf" }}>{product.category}</a>
+        <Link href="/#catalog" style={{ color: "#9fb0cf" }}>{product.category}</Link>
         <span style={{ margin: "0 8px" }}>/</span>
         <span style={{ color: "#f4f8ff" }}>{product.name}</span>
       </nav>
@@ -338,7 +339,7 @@ export default async function ProductDetailPage({
             >
               Order with Cash on Delivery →
             </a>
-            <a
+            <Link
               href="/#catalog"
               className="kz-btn-secondary"
               style={{
@@ -351,7 +352,7 @@ export default async function ProductDetailPage({
               }}
             >
               Browse Full Catalog
-            </a>
+            </Link>
           </div>
         </div>
       </section>

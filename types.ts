@@ -13,6 +13,7 @@ export type ProductVariant = {
   title: string;
   options: Record<string, string>;
   priceOverride?: number | null;
+  imageUrls?: string[];
   stockQuantity: number;
   inStock: boolean;
   isActive: boolean;
@@ -60,6 +61,7 @@ export type OrderInquiryInput = {
   items: {
     productId: string;
     variantId?: string;
+    variantTitle?: string;
     name: string;
     quantity: number;
     unitPrice: number;

@@ -481,6 +481,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          image_urls: string[]
           in_stock: boolean | null
           is_active: boolean
           options: Json
@@ -495,6 +496,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id: string
+          image_urls?: string[]
           in_stock?: boolean | null
           is_active?: boolean
           options?: Json
@@ -509,6 +511,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          image_urls?: string[]
           in_stock?: boolean | null
           is_active?: boolean
           options?: Json

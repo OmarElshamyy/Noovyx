@@ -115,6 +115,9 @@ function mapSupabaseProductRow(row: Record<string, unknown>): Product {
         title: cleanText(vr.title),
         options: (vr.options && typeof vr.options === "object" ? vr.options : {}) as Record<string, string>,
         priceOverride: vr.price_override !== null && vr.price_override !== undefined ? cleanNumber(vr.price_override) : null,
+        imageUrls: Array.isArray(vr.image_urls)
+          ? vr.image_urls.map((u) => sanitizeImageSrc(cleanText(u))).filter(Boolean).slice(0, 8)
+          : [],
         stockQuantity: vStock,
         inStock: typeof vr.in_stock === "boolean" ? vr.in_stock : vStock > 0,
         isActive: vr.is_active !== false,
@@ -436,7 +439,7 @@ export async function getPublicProducts(): Promise<Product[]> {
       const { data, error } = await supabase
         .from("products")
         .select(
-          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, stock_quantity, in_stock, is_active, position)",
+          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, image_urls, stock_quantity, in_stock, is_active, position)",
         )
         .eq("is_active", true)
         .eq("is_archived", false)
@@ -490,7 +493,7 @@ export async function getAdminProducts(): Promise<Product[]> {
       const { data, error } = await supabase
         .from("products")
         .select(
-          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, stock_quantity, in_stock, is_active, position)",
+          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, image_urls, stock_quantity, in_stock, is_active, position)",
         )
         .eq("is_archived", false)
         .order("sort_order", { ascending: true })
@@ -592,7 +595,12 @@ export async function saveProduct(product: Product): Promise<void> {
         throw new Error(`Failed to update product in Supabase: ${updateErr.message}`);
       }
 
-      if (!existing.has_variants && existing.stock_quantity !== desiredStock) {
+      const incomingVariants = Array.isArray(product.variants)
+        ? product.variants.filter((v) => v && cleanText(v.title).length > 0)
+        : null;
+      const willHaveVariants = incomingVariants ? incomingVariants.length > 0 : Boolean(existing.has_variants);
+
+      if (!existing.has_variants && !willHaveVariants && existing.stock_quantity !== desiredStock) {
         const { error: stockErr } = await supabase.rpc("admin_adjust_stock", {
           p_product_id: productId,
           p_variant_id: null,
@@ -626,7 +634,9 @@ export async function saveProduct(product: Product): Promise<void> {
         throw new Error(`Failed to create product in Supabase: ${insertErr.message}`);
       }
 
-      if (desiredStock > 0) {
+      const hasIncomingVariants =
+        Array.isArray(product.variants) && product.variants.some((v) => v && cleanText(v.title).length > 0);
+      if (!hasIncomingVariants && desiredStock > 0) {
         const { error: stockErr } = await supabase.rpc("admin_adjust_stock", {
           p_product_id: productId,
           p_variant_id: null,
@@ -660,6 +670,157 @@ export async function saveProduct(product: Product): Promise<void> {
       const { error: insImgErr } = await supabase.from("product_images").insert(imageRows);
       if (insImgErr) {
         throw new Error(`Failed to insert product gallery images: ${insImgErr.message}`);
+      }
+    }
+
+    // Sync product versions / variants when explicitly managed
+    if (Array.isArray(product.variants)) {
+      const cleanedVariants = product.variants
+        .filter((v) => v && cleanText(v.title).length > 0)
+        .slice(0, 20)
+        .map((v, idx) => {
+          const title = cleanText(v.title).slice(0, 100);
+          const rawId = cleanText(v.id);
+          const slugPart = title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/(^-|-$)/g, "")
+            .slice(0, 40) || `v${idx + 1}`;
+          const id = rawId || `${productId}--${slugPart}-${idx + 1}`;
+          const priceOverride =
+            v.priceOverride !== null && v.priceOverride !== undefined && Number.isFinite(Number(v.priceOverride))
+              ? Math.max(0, Math.round(Number(v.priceOverride)))
+              : null;
+          const imageUrls = Array.isArray(v.imageUrls)
+            ? v.imageUrls.map((u) => sanitizeImageSrc(cleanText(u))).filter(Boolean).slice(0, 8)
+            : [];
+          const stockQuantity = Math.max(0, Math.trunc(Number(v.stockQuantity) || 0));
+          return {
+            id,
+            title,
+            sku: cleanText(v.sku) || null,
+            options: v.options && typeof v.options === "object" ? v.options : { version: title },
+            price_override: priceOverride,
+            image_urls: imageUrls,
+            stockQuantity,
+            is_active: v.isActive !== false,
+            position: idx,
+          };
+        });
+
+      const { data: existingVariantRows, error: loadVarErr } = await supabase
+        .from("product_variants")
+        .select("id, stock_quantity, is_active")
+        .eq("product_id", productId);
+
+      if (loadVarErr) {
+        throw new Error(`Failed to load existing product versions: ${loadVarErr.message}`);
+      }
+
+      const existingMap = new Map(
+        (existingVariantRows || []).map((row) => [
+          String(row.id),
+          {
+            stock_quantity: Math.max(0, Math.trunc(Number(row.stock_quantity) || 0)),
+            is_active: Boolean(row.is_active),
+          },
+        ]),
+      );
+      const keepIds = new Set(cleanedVariants.map((v) => v.id));
+
+      // Remove or archive variants deleted in admin
+      for (const [oldId, oldMeta] of existingMap.entries()) {
+        if (!keepIds.has(oldId)) {
+          const { error: delVarErr } = await supabase
+            .from("product_variants")
+            .delete()
+            .eq("id", oldId);
+
+          if (delVarErr) {
+            if (oldMeta.stock_quantity > 0) {
+              await supabase.rpc("admin_adjust_stock", {
+                p_product_id: productId,
+                p_variant_id: oldId,
+                p_new_stock: 0,
+                p_delta: null,
+                p_note: "Deactivated removed product version",
+              });
+            }
+            const { error: archErr } = await supabase
+              .from("product_variants")
+              .update({ is_active: false })
+              .eq("id", oldId);
+            if (archErr) {
+              throw new Error(`Failed to archive removed version: ${archErr.message}`);
+            }
+          }
+        }
+      }
+
+      // Insert or update each version
+      for (const v of cleanedVariants) {
+        const prev = existingMap.get(v.id);
+        if (prev) {
+          const { error: updVarErr } = await supabase
+            .from("product_variants")
+            .update({
+              sku: v.sku,
+              title: v.title,
+              options: v.options,
+              price_override: v.price_override,
+              image_urls: v.image_urls,
+              is_active: v.is_active,
+              position: v.position,
+            })
+            .eq("id", v.id);
+
+          if (updVarErr) {
+            throw new Error(`Failed to update version "${v.title}": ${updVarErr.message}`);
+          }
+
+          if (prev.stock_quantity !== v.stockQuantity) {
+            const { error: varStockErr } = await supabase.rpc("admin_adjust_stock", {
+              p_product_id: productId,
+              p_variant_id: v.id,
+              p_new_stock: v.stockQuantity,
+              p_delta: null,
+              p_note: `Admin version save (${v.title})`,
+            });
+            if (varStockErr) {
+              throw new Error(`Failed to adjust stock for "${v.title}": ${varStockErr.message}`);
+            }
+          }
+        } else {
+          const { error: insVarErr } = await supabase.from("product_variants").insert({
+            id: v.id,
+            product_id: productId,
+            sku: v.sku,
+            title: v.title,
+            options: v.options,
+            price_override: v.price_override,
+            image_urls: v.image_urls,
+            stock_quantity: 0,
+            is_active: v.is_active,
+            position: v.position,
+          });
+
+          if (insVarErr) {
+            throw new Error(`Failed to create version "${v.title}": ${insVarErr.message}`);
+          }
+
+          if (v.stockQuantity > 0) {
+            const { error: varStockErr } = await supabase.rpc("admin_adjust_stock", {
+              p_product_id: productId,
+              p_variant_id: v.id,
+              p_new_stock: v.stockQuantity,
+              p_delta: null,
+              p_note: `Initial stock for version (${v.title})`,
+            });
+            if (varStockErr) {
+              throw new Error(`Created version "${v.title}", but initial stock failed: ${varStockErr.message}`);
+            }
+          }
+        }
       }
     }
 
