@@ -11942,11 +11942,14 @@ body {
    10. MULTI-VERSION PRODUCT SELECTOR (CARD, DETAILS MODAL, CART & ADMIN)
    ========================================================================== */
 
-/* Front-page Product Card version pills */
+/* Front-page Product Card version pills (centered & fluidly adaptive) */
 .kz-card-versions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  gap: clamp(5px, 0.9vw, 8px);
   margin-top: 4px;
 }
 
@@ -11954,14 +11957,14 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 4px 10px;
+  gap: clamp(4px, 0.7vw, 6px);
+  min-height: clamp(25px, 3vw, 31px);
+  padding: clamp(3px, 0.5vw, 5px) clamp(8px, 1.25vw, 13px);
   border-radius: 999px;
   background: rgba(9, 13, 22, 0.85);
   border: 1px solid var(--line-strong);
   color: var(--text-secondary);
-  font-size: 0.74rem;
+  font-size: clamp(0.68rem, 0.95vw, 0.78rem);
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.01em;
@@ -12017,25 +12020,30 @@ body {
   text-decoration: line-through;
 }
 
-/* Product Details Modal — Redesigned Tactile Version Selector (No Price Inside Buttons) */
+/* Product Details Modal — Centered Tactile Version Selector (Adaptive Across All Screens) */
 .pdm-versions-group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 0 6px;
+  align-items: center;
+  text-align: center;
+  gap: clamp(8px, 1.2vw, 12px);
+  padding: clamp(12px, 1.8vw, 16px) 0 6px;
   border-top: 1px solid var(--line);
+  width: 100%;
 }
 
 .pdm-versions-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
 }
 
 .pdm-versions-label {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: clamp(0.7rem, 1vw, 0.78rem);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -12043,7 +12051,7 @@ body {
 }
 
 .pdm-versions-selected {
-  font-size: 0.875rem;
+  font-size: clamp(0.82rem, 1.2vw, 0.92rem);
   font-weight: 700;
   color: var(--cyan);
 }
@@ -12051,21 +12059,24 @@ body {
 .pdm-versions-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  gap: clamp(8px, 1.3vw, 12px);
 }
 
 .pdm-version-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 10px;
+  gap: clamp(6px, 0.9vw, 8px);
+  min-height: clamp(40px, 4.8vw, 46px);
+  padding: 0 clamp(12px, 2vw, 20px);
+  border-radius: clamp(8px, 1vw, 11px);
   background: linear-gradient(180deg, rgba(17, 23, 38, 0.9) 0%, rgba(9, 13, 22, 0.96) 100%);
   border: 1.5px solid var(--line-strong);
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: clamp(0.82rem, 1.2vw, 0.94rem);
   font-weight: 600;
   letter-spacing: 0.005em;
   cursor: pointer;
@@ -12132,6 +12143,67 @@ body {
 
 .pdm-version-name {
   line-height: 1.2;
+}
+
+/* Fluid Adaptive Full-Site Scaling (320px phones -> 1440px+ desktops) */
+:root {
+  --fs-xs: clamp(0.69rem, 0.78vw, 0.76rem);
+  --fs-sm: clamp(0.8rem, 0.92vw, 0.88rem);
+  --fs-base: clamp(0.875rem, 1.02vw, 0.95rem);
+  --fs-md: clamp(0.92rem, 1.2vw, 1.0625rem);
+  --fs-lg: clamp(1.06rem, 1.45vw, 1.25rem);
+  --fs-xl: clamp(1.35rem, 2.8vw, 2.35rem);
+  --fs-2xl: clamp(1.75rem, 4.5vw, 3.65rem);
+}
+
+.kz-section-container,
+.kz-header-container {
+  width: 100%;
+  max-width: min(1400px, 100%);
+  padding-inline: clamp(12px, 3vw, 32px) !important;
+}
+
+.kz-products-grid,
+.kz-sound-matched-grid {
+  gap: clamp(10px, 1.8vw, 22px) !important;
+}
+
+.kz-card-img-frame,
+.kz-matched-img-wrap {
+  height: clamp(130px, 18vw, 210px) !important;
+}
+
+.pdm-dialog {
+  width: min(1080px, calc(100vw - clamp(0px, 4vw, 48px))) !important;
+}
+
+.pdm-scroll {
+  padding: clamp(14px, 2.8vw, 32px) !important;
+  gap: clamp(20px, 3vw, 38px) !important;
+}
+
+.pdm-dialog .product-visual.large {
+  max-height: clamp(260px, 44vw, 460px) !important;
+}
+
+@media (max-width: 1100px) and (min-width: 769px) {
+  .kz-products-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .kz-products-grid,
+  .kz-sound-matched-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .kz-products-grid,
+  .kz-sound-matched-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 /* Checkout item version tag */
