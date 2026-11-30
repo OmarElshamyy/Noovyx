@@ -131,9 +131,7 @@ export default async function ProductDetailPage({
       product.name.toLowerCase().includes(r.product.toLowerCase()),
   );
 
-  const relatedProducts = catalog
-    .filter((p) => p.id !== product.id)
-    .slice(0, 4);
+
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -357,47 +355,6 @@ export default async function ProductDetailPage({
         </div>
       </section>
 
-      {relatedProducts.length > 0 && (
-        <section style={{ marginTop: "48px" }} aria-label="Related products">
-          <h2 style={{ fontSize: "1.35rem", marginBottom: "16px", color: "#f4f8ff" }}>
-            More Authentic {product.category} Available in Egypt
-          </h2>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "16px",
-            }}
-          >
-            {relatedProducts.map((rel) => (
-              <a
-                key={rel.id}
-                href={`/products/${encodeURIComponent(rel.slug || rel.id)}`}
-                style={{
-                  display: "block",
-                  background: "rgba(16, 25, 43, 0.72)",
-                  border: "1px solid rgba(0, 229, 255, 0.18)",
-                  borderRadius: "8px",
-                  padding: "16px",
-                }}
-              >
-                <img
-                  src={rel.imageUrl || rel.imageUrls?.[0] || "/products/kz-castor-bass.png"}
-                  alt={rel.name}
-                  width={260}
-                  height={260}
-                  loading="lazy"
-                  style={{ width: "100%", height: "auto", borderRadius: "6px", marginBottom: "10px" }}
-                />
-                <h3 style={{ fontSize: "1rem", color: "#f4f8ff", margin: "0 0 6px" }}>{rel.name}</h3>
-                <p style={{ fontSize: "0.95rem", color: "#00e5ff", fontWeight: 700, margin: 0 }}>
-                  {formatCurrency(rel.price)}
-                </p>
-              </a>
-            ))}
-          </div>
-        </section>
-      )}
     </main>
   );
 }

@@ -868,14 +868,12 @@ export function Storefront({
         {/* 17. Product Details Modal */}
         {selectedProduct ? (
           <ProductDetailsModal
-            catalogProducts={catalogProducts}
             initialVariantId={selectedVariantId}
             onAddToCart={addToCart}
             onClose={() => {
               setSelectedProduct(null);
               setSelectedVariantId(undefined);
             }}
-            onViewProduct={handleViewProduct}
             product={selectedProduct}
           />
         ) : null}
@@ -1035,7 +1033,8 @@ function ProductCard({
                     setSelectedVariantId(variant.id);
                   }}
                 >
-                  {variant.title}
+                  <span className="kz-version-dot" aria-hidden="true" />
+                  <span>{variant.title}</span>
                 </button>
               );
             })}
@@ -1370,17 +1369,13 @@ function ProductGallery({ product, variant }: { product: Product; variant?: Prod
  */
 function ProductDetailsModal({
   product,
-  catalogProducts,
   initialVariantId,
   onAddToCart,
-  onViewProduct,
   onClose,
 }: {
   product: Product;
-  catalogProducts: Product[];
   initialVariantId?: string;
   onAddToCart: (product: Product, quantity?: number, variant?: ProductVariant) => void;
-  onViewProduct: (product: Product, variantId?: string) => void;
   onClose: () => void;
 }) {
   const activeVariants = useMemo(() => getActiveVariants(product), [product]);
@@ -1407,13 +1402,7 @@ function ProductDetailsModal({
   const displayInStock = activeVariant ? activeVariant.inStock : product.inStock;
   const displayStockQty = activeVariant ? activeVariant.stockQuantity : product.stockQuantity;
   const stockAlert = getStockAlert(product, activeVariant);
-  const relatedProducts = useMemo(
-    () =>
-      catalogProducts
-        .filter((candidate) => candidate.category === product.category && candidate.id !== product.id)
-        .slice(0, 4),
-    [catalogProducts, product.category, product.id],
-  );
+
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -1571,35 +1560,41 @@ function ProductDetailsModal({
               </p>
               {activeVariants.length > 0 ? (
                 <div className="pdm-versions-group" role="group" aria-label={`Choose version for ${product.name}`}>
-                  <span className="pdm-versions-label">
-                    Version: <strong>{activeVariant?.title}</strong>
-                  </span>
-                  <div className="pdm-versions-grid">
+                  <div className="pdm-versions-head">
+                    <span className="pdm-versions-label">Version</span>
+                    <strong className="pdm-versions-selected">{activeVariant?.title}</strong>
+                  </div>
+                  <div className="pdm-versions-pills">
                     {activeVariants.map((variant) => {
                       const isSelected = activeVariant?.id === variant.id;
-                      const vPrice = variant.priceOverride ?? product.price;
                       return (
                         <button
                           key={variant.id}
                           type="button"
                           className={`pdm-version-btn ${isSelected ? "active" : ""} ${!variant.inStock ? "out" : ""}`}
                           aria-pressed={isSelected}
+                          aria-label={variant.inStock ? variant.title : `${variant.title} (Out of stock)`}
                           onClick={() => {
                             setSelectedVariantId(variant.id);
                             setQuantity(1);
                           }}
                         >
-                          <span className="pdm-version-name">{variant.title}</span>
-                          <span className="pdm-version-price">
-                            {variant.inStock ? formatCurrency(vPrice) : "Out of stock"}
+                          <span className="pdm-version-indicator" aria-hidden="true">
+                            {isSelected ? (
+                              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            ) : (
+                              <span className="pdm-version-ring" />
+                            )}
                           </span>
+                          <span className="pdm-version-name">{variant.title}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
               ) : null}
-              <p className="detail-summary">{product.description}</p>
               <div className="detail-quantity">
                 <span>Quantity</span>
                 <div className="quantity-controls">
@@ -1636,42 +1631,34 @@ function ProductDetailsModal({
 
           <div className="product-detail-sections">
             <section className="product-overview">
-              <p className="category-label">Product overview</p>
-              <h3>What this gear is built for</h3>
-              <p>{product.description}</p>
+              <p className="category-label">Description</p>
+              <h3>About {product.name}</h3>
+              <p style={{ whiteSpace: "pre-line" }}>
+                {product.description || "Authentic audio gear inspected before dispatch across Egypt."}
+              </p>
             </section>
 
-            {product.specs.length > 0 ? (
-              <section className="technical-specs">
-                <p className="category-label">Technical specifications</p>
-                <h3>Audio profile</h3>
-                <div className="spec-grid">
-                  {product.specs.map((spec, index) => (
-                    <div key={spec + index}>
-                      <span>{String(index + 1).padStart(2, "0")}</span>
-                      <strong>{spec}</strong>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            ) : null}
-
-            {relatedProducts.length > 0 ? (
-              <section className="related-products">
-                <p className="category-label">Related products</p>
-                <h3>Same category picks</h3>
-                <div className="related-product-grid">
-                  {relatedProducts.map((relatedProduct) => (
-                    <ProductCard
-                      isRecentlyAdded={false}
-                      key={relatedProduct.id}
-                      onView={onViewProduct}
-                      product={relatedProduct}
-                    />
-                  ))}
-                </div>
-              </section>
-            ) : null}
+            <section className="technical-specs">
+              <p className="category-label">Specifications</p>
+              <h3>Technical specs</h3>
+              <div className="spec-grid">
+                {(product.specs && product.specs.length > 0
+                  ? product.specs
+                  : [
+                      `Category: ${product.category}`,
+                      displayInStock ? "Availability: In stock" : "Availability: Out of stock",
+                      ...(activeVariants.length > 0
+                        ? [`Versions: ${activeVariants.map((v) => v.title).join(", ")}`]
+                        : []),
+                    ]
+                ).map((spec, index) => (
+                  <div key={spec + index}>
+                    <span>{String(index + 1).padStart(2, "0")}</span>
+                    <strong>{spec.replace(/^\*\s*/, "")}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
           </div>
         </div>
 
