@@ -104,6 +104,12 @@ function mapSupabaseProductRow(row: Record<string, unknown>): Product {
 
   const rawVariants = Array.isArray(row.product_variants) ? row.product_variants : [];
   const variants: ProductVariant[] = [...rawVariants]
+    .filter((v) => {
+      const vr = v as Record<string, unknown>;
+      const opts = (vr.options && typeof vr.options === "object" ? vr.options : {}) as Record<string, unknown>;
+      if (opts.archived === true || opts.archived === "true") return false;
+      return true;
+    })
     .sort((a, b) => Number((a as Record<string, unknown>).position ?? 0) - Number((b as Record<string, unknown>).position ?? 0))
     .map((v) => {
       const vr = v as Record<string, unknown>;
@@ -151,7 +157,7 @@ function mapSupabaseProductRow(row: Record<string, unknown>): Product {
     lowStockThreshold: Math.max(0, Math.trunc(cleanNumber(row.low_stock_threshold, 3))),
     isActive: row.is_active !== false,
     isArchived: Boolean(row.is_archived),
-    hasVariants: Boolean(row.has_variants),
+    hasVariants: variants.length > 0,
     variants: variants.length > 0 ? variants : undefined,
     featured: Boolean(row.featured),
   };
@@ -686,7 +692,8 @@ export async function saveProduct(product: Product): Promise<void> {
             .replace(/[^a-z0-9]+/g, "-")
             .replace(/(^-|-$)/g, "")
             .slice(0, 40) || `v${idx + 1}`;
-          const id = rawId || `${productId}--${slugPart}-${idx + 1}`;
+          const uniqueSuffix = `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 4)}`;
+          const id = rawId || `${productId}--${slugPart}-${uniqueSuffix}`;
           const priceOverride =
             v.priceOverride !== null && v.priceOverride !== undefined && Number.isFinite(Number(v.priceOverride))
               ? Math.max(0, Math.round(Number(v.priceOverride)))
@@ -710,7 +717,7 @@ export async function saveProduct(product: Product): Promise<void> {
 
       const { data: existingVariantRows, error: loadVarErr } = await supabase
         .from("product_variants")
-        .select("id, stock_quantity, is_active")
+        .select("id, stock_quantity, is_active, options")
         .eq("product_id", productId);
 
       if (loadVarErr) {
@@ -723,6 +730,7 @@ export async function saveProduct(product: Product): Promise<void> {
           {
             stock_quantity: Math.max(0, Math.trunc(Number(row.stock_quantity) || 0)),
             is_active: Boolean(row.is_active),
+            options: (row.options && typeof row.options === "object" ? row.options : {}) as Record<string, unknown>,
           },
         ]),
       );
@@ -748,7 +756,10 @@ export async function saveProduct(product: Product): Promise<void> {
             }
             const { error: archErr } = await supabase
               .from("product_variants")
-              .update({ is_active: false })
+              .update({
+                is_active: false,
+                options: { ...oldMeta.options, archived: true },
+              })
               .eq("id", oldId);
             if (archErr) {
               throw new Error(`Failed to archive removed version: ${archErr.message}`);

@@ -107,6 +107,52 @@ export function SiteHeader({
 
   const cleanWa = (headerConfig.whatsappNumber || "201000000000").replace(/[^0-9]/g, "");
 
+  const brandTapCountRef = useRef(0);
+  const brandTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const brandHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (brandTapTimerRef.current) clearTimeout(brandTapTimerRef.current);
+      if (brandHoldTimerRef.current) clearTimeout(brandHoldTimerRef.current);
+    };
+  }, []);
+
+  function triggerMobileAdminGate() {
+    setIsMenuOpen(false);
+    window.dispatchEvent(new CustomEvent("noovyx:open-admin-gate"));
+  }
+
+  function handleBrandSecretTap(e: React.MouseEvent) {
+    brandTapCountRef.current += 1;
+    if (brandTapTimerRef.current) clearTimeout(brandTapTimerRef.current);
+    if (brandTapCountRef.current >= 5) {
+      e.preventDefault();
+      e.stopPropagation();
+      brandTapCountRef.current = 0;
+      triggerMobileAdminGate();
+      return;
+    }
+    brandTapTimerRef.current = setTimeout(() => {
+      brandTapCountRef.current = 0;
+    }, 2500);
+  }
+
+  function handleBrandHoldStart() {
+    if (brandHoldTimerRef.current) clearTimeout(brandHoldTimerRef.current);
+    brandHoldTimerRef.current = setTimeout(() => {
+      brandTapCountRef.current = 0;
+      triggerMobileAdminGate();
+    }, 1200);
+  }
+
+  function handleBrandHoldEnd() {
+    if (brandHoldTimerRef.current) {
+      clearTimeout(brandHoldTimerRef.current);
+      brandHoldTimerRef.current = null;
+    }
+  }
+
   function jumpToSection(sectionId: string) {
     setIsMenuOpen(false);
     setTimeout(() => {
@@ -135,7 +181,16 @@ export function SiteHeader({
               </span>
             </button>
 
-            <a className="kz-brand" href="#top" aria-label="Noovyx Home">
+            <a
+              className="kz-brand"
+              href="#top"
+              aria-label="Noovyx Home"
+              onClick={handleBrandSecretTap}
+              onTouchStart={handleBrandHoldStart}
+              onTouchEnd={handleBrandHoldEnd}
+              onTouchMove={handleBrandHoldEnd}
+              onTouchCancel={handleBrandHoldEnd}
+            >
               <div className="kz-brand-icon">{headerConfig.brandMark || "NX"}</div>
               <div className="kz-brand-text">
                 <span className="kz-brand-title">{headerConfig.brandTitle || "NOOVYX"}</span>
@@ -351,7 +406,14 @@ export function SiteHeader({
         >
           <aside className="kz-drawer-panel" onClick={(e) => e.stopPropagation()}>
             <div className="kz-drawer-header">
-              <div className="kz-brand">
+              <div
+                className="kz-brand"
+                onClick={handleBrandSecretTap}
+                onTouchStart={handleBrandHoldStart}
+                onTouchEnd={handleBrandHoldEnd}
+                onTouchMove={handleBrandHoldEnd}
+                onTouchCancel={handleBrandHoldEnd}
+              >
                 <span className="kz-brand-icon">{headerConfig.brandMark || "NX"}</span>
                 <div className="kz-brand-text">
                   <span className="kz-brand-title">{headerConfig.brandTitle || "NOOVYX"}</span>

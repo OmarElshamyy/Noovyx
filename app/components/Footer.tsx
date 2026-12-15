@@ -17,7 +17,16 @@ export function Footer({
   const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Hidden keyboard shortcut: Ctrl + Shift + K (or Ctrl + Alt + A)
+  function openSecurityGate() {
+    setGateError("");
+    setAccessKey("");
+    setIsGateOpen(true);
+  }
+
+  // Hidden triggers:
+  // - Desktop keyboard shortcut: Ctrl + Shift + K (or Ctrl + Alt + A)
+  // - Mobile / global custom event from Header or Drawer logo (long-press or 5-tap)
+  // - Bookmarkable stealth URL hash: /#gate
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (
@@ -25,15 +34,36 @@ export function Footer({
         (e.ctrlKey && e.altKey && e.key.toLowerCase() === "a")
       ) {
         e.preventDefault();
-        setGateError("");
-        setAccessKey("");
-        setIsGateOpen(true);
+        openSecurityGate();
       } else if (e.key === "Escape" && isGateOpen) {
         setIsGateOpen(false);
       }
     }
+
+    function handleCustomOpen() {
+      openSecurityGate();
+    }
+
+    function checkGateHash() {
+      if (window.location.hash.toLowerCase() === "#gate") {
+        openSecurityGate();
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${window.location.pathname}${window.location.search}`,
+        );
+      }
+    }
+
+    checkGateHash();
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("noovyx:open-admin-gate", handleCustomOpen);
+    window.addEventListener("hashchange", checkGateHash);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("noovyx:open-admin-gate", handleCustomOpen);
+      window.removeEventListener("hashchange", checkGateHash);
+    };
   }, [isGateOpen]);
 
   useEffect(() => {
@@ -208,7 +238,7 @@ export function Footer({
                 background: "#05070d",
                 border: "1px solid rgba(148, 163, 184, 0.25)",
                 color: "#f8fafc",
-                fontSize: "0.9rem",
+                fontSize: "16px",
                 marginBottom: "10px",
               }}
               required

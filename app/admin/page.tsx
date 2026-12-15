@@ -547,7 +547,15 @@ export default function AdminPage() {
       (cmsConfig.header.showSearch !== false) !== (nextConfig.header.showSearch !== false) ||
       JSON.stringify(cmsConfig.header.navLinks) !== JSON.stringify(nextConfig.header.navLinks) ||
       JSON.stringify(cmsConfig.header.drawerCategories) !== JSON.stringify(nextConfig.header.drawerCategories) ||
-      JSON.stringify(cmsConfig.catalogSection.categories) !== JSON.stringify(nextConfig.catalogSection.categories);
+      JSON.stringify(cmsConfig.catalogSection.categories) !== JSON.stringify(nextConfig.catalogSection.categories) ||
+      cmsConfig.announcement.messages.length !== nextConfig.announcement.messages.length ||
+      cmsConfig.hero.slides.length !== nextConfig.hero.slides.length ||
+      cmsConfig.hero.trustBadges.length !== nextConfig.hero.trustBadges.length ||
+      cmsConfig.soundFinder.styles.length !== nextConfig.soundFinder.styles.length ||
+      cmsConfig.reviews.items.length !== nextConfig.reviews.items.length ||
+      cmsConfig.trust.items.length !== nextConfig.trust.items.length ||
+      cmsConfig.blog.articles.length !== nextConfig.blog.articles.length ||
+      cmsConfig.supportStrip.items.length !== nextConfig.supportStrip.items.length;
 
     setCmsConfig(nextConfig);
     if (cmsAutoSaveTimerRef.current) {

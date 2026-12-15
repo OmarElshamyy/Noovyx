@@ -618,21 +618,19 @@ export function mergeStorefrontConfig(raw: Record<string, unknown> | null | unde
       ? r.soundFinder.styles.slice(0, 8)
       : DEFAULT_STOREFRONT_CONFIG.soundFinder.styles;
 
-  const rawArticles =
-    Array.isArray(r.blog?.articles) && r.blog.articles.length > 0
-      ? r.blog.articles.slice(0, 12)
-      : DEFAULT_STOREFRONT_CONFIG.blog.articles;
+  const rawArticles = Array.isArray(r.blog?.articles)
+    ? r.blog.articles.slice(0, 12)
+    : DEFAULT_STOREFRONT_CONFIG.blog.articles;
 
   return {
     announcement: {
       ...DEFAULT_STOREFRONT_CONFIG.announcement,
       ...stripProtoKeys(r.announcement as Record<string, unknown>),
-      messages:
-        Array.isArray(r.announcement?.messages) &&
-        r.announcement.messages.length > 0 &&
-        !String(r.announcement.messages[0]).includes("🎧 AUTHENTIC KZ")
-          ? r.announcement.messages.slice(0, 10).map((m) => String(m).slice(0, 200))
-          : DEFAULT_STOREFRONT_CONFIG.announcement.messages,
+      messages: Array.isArray(r.announcement?.messages)
+        ? r.announcement.messages.length > 0 && String(r.announcement.messages[0]).includes("🎧 AUTHENTIC KZ")
+          ? DEFAULT_STOREFRONT_CONFIG.announcement.messages
+          : r.announcement.messages.slice(0, 10).map((m) => String(m).slice(0, 200))
+        : DEFAULT_STOREFRONT_CONFIG.announcement.messages,
     },
     header: {
       ...DEFAULT_STOREFRONT_CONFIG.header,
@@ -682,12 +680,11 @@ export function mergeStorefrontConfig(raw: Record<string, unknown> | null | unde
         !r.hero?.bottomRightTag || r.hero.bottomRightTag === "HI-RES AUDIO"
           ? DEFAULT_STOREFRONT_CONFIG.hero.bottomRightTag
           : r.hero.bottomRightTag,
-      trustBadges:
-        Array.isArray(r.hero?.trustBadges) &&
-        r.hero.trustBadges.length > 0 &&
-        !String(r.hero.trustBadges[0]).includes("🇪🇬")
-          ? r.hero.trustBadges.slice(0, 8).map((b) => String(b).slice(0, 120))
-          : DEFAULT_STOREFRONT_CONFIG.hero.trustBadges,
+      trustBadges: Array.isArray(r.hero?.trustBadges)
+        ? r.hero.trustBadges.length > 0 && String(r.hero.trustBadges[0]).includes("🇪🇬")
+          ? DEFAULT_STOREFRONT_CONFIG.hero.trustBadges
+          : r.hero.trustBadges.slice(0, 8).map((b) => String(b).slice(0, 120))
+        : DEFAULT_STOREFRONT_CONFIG.hero.trustBadges,
       slides: rawSlides.map((slide) => ({
         ...slide,
         image: sanitizeImageSrc(slide.image, "/products/kz-castor-bass.png"),
@@ -728,18 +725,16 @@ export function mergeStorefrontConfig(raw: Record<string, unknown> | null | unde
     reviews: {
       ...DEFAULT_STOREFRONT_CONFIG.reviews,
       ...stripProtoKeys(r.reviews as Record<string, unknown>),
-      items:
-        Array.isArray(r.reviews?.items) && r.reviews.items.length > 0
-          ? r.reviews.items.slice(0, 20)
-          : DEFAULT_STOREFRONT_CONFIG.reviews.items,
+      items: Array.isArray(r.reviews?.items)
+        ? r.reviews.items.slice(0, 20)
+        : DEFAULT_STOREFRONT_CONFIG.reviews.items,
     },
     trust: {
       ...DEFAULT_STOREFRONT_CONFIG.trust,
       ...stripProtoKeys(r.trust as Record<string, unknown>),
-      items:
-        Array.isArray(r.trust?.items) && r.trust.items.length > 0
-          ? r.trust.items.slice(0, 10)
-          : DEFAULT_STOREFRONT_CONFIG.trust.items,
+      items: Array.isArray(r.trust?.items)
+        ? r.trust.items.slice(0, 10)
+        : DEFAULT_STOREFRONT_CONFIG.trust.items,
     },
     blog: {
       ...DEFAULT_STOREFRONT_CONFIG.blog,
@@ -752,10 +747,9 @@ export function mergeStorefrontConfig(raw: Record<string, unknown> | null | unde
     supportStrip: {
       ...DEFAULT_STOREFRONT_CONFIG.supportStrip,
       ...stripProtoKeys(r.supportStrip as Record<string, unknown>),
-      items:
-        Array.isArray(r.supportStrip?.items) && r.supportStrip.items.length > 0
-          ? r.supportStrip.items.slice(0, 8)
-          : DEFAULT_STOREFRONT_CONFIG.supportStrip.items,
+      items: Array.isArray(r.supportStrip?.items)
+        ? r.supportStrip.items.slice(0, 8)
+        : DEFAULT_STOREFRONT_CONFIG.supportStrip.items,
     },
     finalCta: {
       ...DEFAULT_STOREFRONT_CONFIG.finalCta,
