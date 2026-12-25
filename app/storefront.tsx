@@ -95,6 +95,14 @@ const EGYPT_GOVERNORATES = [
   "New Valley",
 ];
 
+function toCategoryKey(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 /** Ref-counted body scroll lock so stacked overlays (product modal + checkout) never leave the page stuck. */
 function lockBodyScroll() {
   if (typeof document === "undefined") return;
@@ -187,14 +195,19 @@ export function Storefront({
     let result = catalogProducts.filter((product) => product.isActive !== false);
     if (activeCategory !== "All") {
       const needle = activeCategory.toLowerCase().trim();
-      result = result.filter(
-        (product) =>
-          product.category.toLowerCase() === needle ||
+      const needleKey = toCategoryKey(activeCategory);
+      result = result.filter((product) => {
+        const catLower = product.category.toLowerCase();
+        const catKey = toCategoryKey(product.category);
+        return (
+          catLower === needle ||
+          (needleKey !== "" && catKey === needleKey) ||
           product.name.toLowerCase().includes(needle) ||
           product.description.toLowerCase().includes(needle) ||
-          (needle === "accessories" && ["Ear tips", "Cases", "Cables"].includes(product.category)) ||
-          (needle === "gamers" && ["IEMs", "DACs"].includes(product.category)),
-      );
+          (needle === "accessories" && ["ear-tips", "cases", "cables"].includes(catKey)) ||
+          (needle === "gamers" && (catKey === "iems" || catKey === "dacs"))
+        );
+      });
     }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -288,6 +301,17 @@ export function Storefront({
           .on(
             "postgres_changes",
             { event: "*", schema: "public", table: "product_variants" },
+            () => {
+              getPublicProducts()
+                .then((fresh) => {
+                  if (isMounted) setCatalogProducts(fresh.filter((p) => p.isActive === true));
+                })
+                .catch(() => {});
+            },
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "categories" },
             () => {
               getPublicProducts()
                 .then((fresh) => {
@@ -577,35 +601,31 @@ export function Storefront({
 
   function handleSelectMenuTab(tab: MenuTab) {
     setActiveTab(tab);
-    if (tab === "all") {
+    const key = toCategoryKey(tab);
+    if (key === "all") {
       setActiveCategory("All");
       setSearchQuery("");
-      document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
-    } else if (tab === "iems") {
-      setActiveCategory("IEMs");
-      setSearchQuery("");
-      document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
-    } else if (tab === "wireless") {
-      setActiveCategory("Wireless");
-      setSearchQuery("");
-      document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
-    } else if (tab === "cables") {
-      setActiveCategory("Cables");
-      setSearchQuery("");
-      document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
-    } else if (tab === "gamers") {
+    } else if (key === "gamers") {
       setActiveCategory("IEMs");
       setSearchQuery("gaming");
-      document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
-    } else if (tab === "accessories") {
-      setActiveCategory("Ear tips");
+    } else if (key === "accessories") {
+      setActiveCategory("Accessories");
       setSearchQuery("");
-      document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
-    } else if (tab === "dacs") {
-      setActiveCategory("DACs");
+    } else {
+      const matchedCatalogTab = (
+        cmsConfig.catalogSection.categories || DEFAULT_STOREFRONT_CONFIG.catalogSection.categories
+      ).find(
+        (c) =>
+          toCategoryKey(c.filterValue) === key ||
+          toCategoryKey(c.label) === key,
+      );
+      const matchedProductCat = catalogProducts.find(
+        (p) => toCategoryKey(p.category) === key,
+      )?.category;
+      setActiveCategory(matchedCatalogTab?.filterValue || matchedProductCat || tab);
       setSearchQuery("");
-      document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
     }
+    document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
   }
 
   return (
@@ -845,7 +865,15 @@ export function Storefront({
         )}
 
         {/* 14. Multi-column High-Tech Footer */}
-        <Footer footerConfig={cmsConfig.footer} />
+        <Footer
+          footerConfig={cmsConfig.footer}
+          categories={cmsConfig.catalogSection.categories}
+          onSelectCategory={(filterValue) => {
+            setActiveCategory(filterValue);
+            setSearchQuery("");
+            document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
+          }}
+        />
 
         {/* 16. Checkout Experience Drawer */}
         <CheckoutExperience

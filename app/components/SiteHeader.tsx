@@ -5,7 +5,15 @@ import type { Product } from "../../types";
 import { formatCurrency } from "../../products";
 import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "../../storefrontConfig";
 
-export type MenuTab = "all" | "iems" | "wireless" | "cables" | "gamers" | "accessories" | "dacs";
+export type MenuTab = string;
+
+function toCategorySlug(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 interface SiteHeaderProps {
   cartCount: number;
@@ -89,21 +97,45 @@ export function SiteHeader({
 
   const categoryCounts = React.useMemo(() => {
     const active = catalogProducts.filter((p) => p.isActive !== false);
-    return {
+    const counts: Record<string, number> = {
       all: active.length,
-      iems: active.filter((p) => p.category === "IEMs").length,
-      wireless: active.filter((p) => p.category === "Wireless").length,
-      cables: active.filter((p) => p.category === "Cables").length,
       gamers: active.filter(
         (p) =>
-          p.category === "IEMs" ||
+          p.category.toLowerCase() === "iems" ||
           p.name.toLowerCase().includes("gaming") ||
           p.description.toLowerCase().includes("gaming"),
       ).length,
-      dacs: active.filter((p) => p.category === "DACs").length,
-      accessories: active.filter((p) => p.category === "Ear tips" || p.category === "Cases").length,
-    } as Record<MenuTab, number>;
-  }, [catalogProducts]);
+      accessories: active.filter((p) => {
+        const slug = toCategorySlug(p.category);
+        return slug === "ear-tips" || slug === "cases" || slug === "cables";
+      }).length,
+    };
+
+    const keys = new Set<string>([
+      "iems",
+      "wireless",
+      "cables",
+      "dacs",
+      "ear-tips",
+      "cases",
+      ...drawerCategories.map((item) => item.id),
+      ...navLinks.map((item) => item.id),
+    ]);
+
+    for (const key of keys) {
+      if (key in counts) continue;
+      const needle = key.toLowerCase().trim();
+      const slugNeedle = toCategorySlug(key);
+      counts[key] = active.filter(
+        (p) =>
+          p.category.toLowerCase() === needle ||
+          toCategorySlug(p.category) === slugNeedle ||
+          p.name.toLowerCase().includes(needle),
+      ).length;
+    }
+
+    return counts;
+  }, [catalogProducts, drawerCategories, navLinks]);
 
   const cleanWa = (headerConfig.whatsappNumber || "201000000000").replace(/[^0-9]/g, "");
 

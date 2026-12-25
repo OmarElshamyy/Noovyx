@@ -5,8 +5,12 @@ import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "../../storefro
 
 export function Footer({
   footerConfig = DEFAULT_STOREFRONT_CONFIG.footer,
+  categories,
+  onSelectCategory,
 }: {
   footerConfig?: StorefrontConfig["footer"];
+  categories?: StorefrontConfig["catalogSection"]["categories"];
+  onSelectCategory?: (filterValue: string) => void;
 }) {
   const currentYear = new Date().getFullYear();
   const [isGateOpen, setIsGateOpen] = useState(false);
@@ -123,6 +127,11 @@ export function Footer({
   }
 
   const showFooter = footerConfig.enabled !== false;
+  const footerCategories = (
+    categories && categories.length > 0
+      ? categories
+      : DEFAULT_STOREFRONT_CONFIG.catalogSection.categories
+  ).filter((cat) => cat.visible !== false && cat.filterValue.toLowerCase() !== "all");
 
   return (
     <>
@@ -153,12 +162,21 @@ export function Footer({
         <div className="footer-links-col">
           <h4>Categories</h4>
           <ul>
-            <li><a href="#catalog">IEMs</a></li>
-            <li><a href="#catalog">Wireless</a></li>
-            <li><a href="#catalog">Cables</a></li>
-            <li><a href="#catalog">Ear Tips</a></li>
-            <li><a href="#catalog">Cases</a></li>
-            <li><a href="#catalog">DACs</a></li>
+            {footerCategories.map((cat) => (
+              <li key={cat.id || cat.label}>
+                <a
+                  href="#catalog"
+                  onClick={(e) => {
+                    if (onSelectCategory) {
+                      e.preventDefault();
+                      onSelectCategory(cat.filterValue);
+                    }
+                  }}
+                >
+                  {cat.label}
+                </a>
+              </li>
+            ))}
           </ul>
         </div>
         <div className="footer-links-col">

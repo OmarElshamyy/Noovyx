@@ -28,12 +28,15 @@ import {
 } from "../../orderService";
 import { PRODUCT_CATEGORIES, formatCurrency, products as seedProducts } from "../../products";
 import {
+  deleteCategory,
   deleteProduct,
   getAdminProducts,
+  getCategories,
+  saveCategory,
   saveProduct,
   saveProductsBatch,
 } from "../../productService";
-import type { AdminOrder, OrderStatus, Product, ProductCategory, ProductVariant } from "../../types";
+import type { AdminOrder, CategoryRecord, OrderStatus, Product, ProductCategory, ProductVariant } from "../../types";
 import {
   DEFAULT_STOREFRONT_CONFIG,
   loadStorefrontConfig,
@@ -62,7 +65,7 @@ type CategoryPreset = {
   lowAlert: number;
 };
 
-const CATEGORY_PRESETS: Record<ProductCategory, CategoryPreset> = {
+const CATEGORY_PRESETS: Record<string, CategoryPreset> = {
   IEMs: {
     category: "IEMs",
     label: "IEM Monitors",
@@ -322,8 +325,13 @@ export default function AdminPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryRecord[]>([]);
+  const [categoryDraftLabels, setCategoryDraftLabels] = useState<Record<string, string>>({});
+  const [newCategoryLabel, setNewCategoryLabel] = useState("");
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [editingProduct, setEditingProduct] = useState<Product>(blankProduct);
+  const [editingOriginalId, setEditingOriginalId] = useState<string | null>(null);
   const [specText, setSpecText] = useState("");
   const [urlDraft, setUrlDraft] = useState("");
   const [productSearch, setProductSearch] = useState("");
@@ -645,6 +653,24 @@ export default function AdminPage() {
     });
   }, [orderFilter, orderSearch, orders]);
 
+  const availableCategories = useMemo(() => {
+    const fromDb = categories.map((c) => c.label).filter(Boolean);
+    const base = fromDb.length > 0 ? fromDb : [...PRODUCT_CATEGORIES];
+    const fromProducts = products.map((p) => p.category).filter(Boolean);
+    const current = editingProduct.category ? [editingProduct.category] : [];
+    return Array.from(new Set([...base, ...fromProducts, ...current]));
+  }, [categories, editingProduct.category, products]);
+
+  const refreshCategories = useCallback(async () => {
+    try {
+      const loaded = await getCategories();
+      setCategories(loaded);
+      setCategoryDraftLabels(Object.fromEntries(loaded.map((c) => [c.id, c.label])));
+    } catch {
+      // Fallback to default PRODUCT_CATEGORIES when table is unavailable
+    }
+  }, []);
+
   const refreshProducts = useCallback(async () => {
     try {
       const loadedProducts = await getAdminProducts();
@@ -715,8 +741,79 @@ export default function AdminPage() {
   }, [showToast]);
 
   const refreshAdminData = useCallback(async () => {
-    await Promise.all([refreshProducts(), refreshOrders()]);
-  }, [refreshOrders, refreshProducts]);
+    await Promise.all([refreshProducts(), refreshOrders(), refreshCategories()]);
+  }, [refreshCategories, refreshOrders, refreshProducts]);
+
+  async function handleCreateCategory(e?: FormEvent) {
+    if (e) e.preventDefault();
+    const label = newCategoryLabel.trim();
+    if (!label) {
+      showToast("error", "Enter a category name first.");
+      return;
+    }
+    setIsSavingCategory(true);
+    try {
+      await saveCategory({
+        label,
+        sortOrder: categories.length,
+        isVisible: true,
+      });
+      await refreshCategories();
+      setNewCategoryLabel("");
+      showToast("success", `Added category "${label}".`);
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "Could not add category.");
+    } finally {
+      setIsSavingCategory(false);
+    }
+  }
+
+  async function handleRenameCategory(cat: CategoryRecord) {
+    const nextLabel = (categoryDraftLabels[cat.id] ?? cat.label).trim();
+    if (!nextLabel) {
+      showToast("error", "Category name cannot be empty.");
+      return;
+    }
+    if (nextLabel === cat.label) return;
+    setIsSavingCategory(true);
+    try {
+      await saveCategory({
+        ...cat,
+        label: nextLabel,
+      });
+      if (editingProduct.category === cat.label) {
+        setEditingProduct((prev) => ({ ...prev, category: nextLabel }));
+      }
+      if (categoryFilter === cat.label) {
+        setCategoryFilter(nextLabel);
+      }
+      await Promise.all([refreshCategories(), refreshProducts()]);
+      showToast("success", `Renamed category "${cat.label}" to "${nextLabel}".`);
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "Could not rename category.");
+    } finally {
+      setIsSavingCategory(false);
+    }
+  }
+
+  async function handleDeleteCategory(cat: CategoryRecord) {
+    if (!window.confirm(`Delete category "${cat.label}"? Categories with active products cannot be deleted until products are moved.`)) {
+      return;
+    }
+    setIsSavingCategory(true);
+    try {
+      await deleteCategory(cat.id);
+      if (categoryFilter === cat.label) {
+        setCategoryFilter("All");
+      }
+      await refreshCategories();
+      showToast("success", `Deleted category "${cat.label}".`);
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "Could not delete category.");
+    } finally {
+      setIsSavingCategory(false);
+    }
+  }
 
   const refreshAdminState = useCallback(async (currentUser: AdminSessionUser) => {
     try {
@@ -939,28 +1036,46 @@ export default function AdminPage() {
 
   // --- Product Editing & Quick Add helpers ---
 
+  function getCategoryPreset(category: ProductCategory): CategoryPreset {
+    if (CATEGORY_PRESETS[category]) {
+      return CATEGORY_PRESETS[category];
+    }
+    const clean = category.trim() || "Product";
+    return {
+      category: clean,
+      label: clean,
+      icon: "🏷️",
+      initials: clean.slice(0, 2).toUpperCase() || "NX",
+      defaultPrice: 650,
+      defaultSpecs: ["Verified authentic gear", "1-year local warranty"],
+      defaultDescription: `Premium ${clean} engineered for reliable performance.`,
+      stock: 15,
+      lowAlert: 3,
+    };
+  }
+
   function applyPreset(category: ProductCategory) {
     const preset = CATEGORY_PRESETS[category];
-    if (!preset) return;
 
     setEditingProduct((prev) => ({
       ...prev,
       category,
-      image: preset.initials,
-      price: prev.price > 0 ? prev.price : preset.defaultPrice,
-      stockQuantity: prev.stockQuantity > 0 ? prev.stockQuantity : preset.stock,
-      lowStockThreshold: preset.lowAlert,
-      description: prev.description || preset.defaultDescription,
-      specs: prev.specs.length > 0 ? prev.specs : preset.defaultSpecs,
+      image: !editingOriginalId && preset ? preset.initials : prev.image || category.slice(0, 2).toUpperCase(),
+      price: prev.price > 0 ? prev.price : preset?.defaultPrice ?? prev.price,
+      stockQuantity: prev.stockQuantity > 0 ? prev.stockQuantity : preset?.stock ?? prev.stockQuantity,
+      lowStockThreshold: prev.lowStockThreshold > 0 ? prev.lowStockThreshold : preset?.lowAlert ?? 3,
+      description: prev.description || preset?.defaultDescription || "",
+      specs: prev.specs.length > 0 ? prev.specs : preset?.defaultSpecs ?? [],
     }));
 
-    if (specText.trim() === "") {
+    if (specText.trim() === "" && preset) {
       setSpecText(preset.defaultSpecs.join("\n"));
     }
   }
 
   function startNewProduct(category: ProductCategory = "IEMs") {
-    const preset = CATEGORY_PRESETS[category];
+    const preset = getCategoryPreset(category);
+    setEditingOriginalId(null);
     setEditingProduct({
       ...blankProduct,
       category,
@@ -988,6 +1103,7 @@ export default function AdminPage() {
       sku: undefined,
       position: idx,
     }));
+    setEditingOriginalId(null);
     setEditingProduct({
       ...product,
       id: copySlug,
@@ -1007,6 +1123,7 @@ export default function AdminPage() {
   }
 
   function selectForEdit(product: Product) {
+    setEditingOriginalId(product.id);
     setEditingProduct({
       ...product,
       variants: (product.variants || []).map((v) => ({
@@ -1024,7 +1141,9 @@ export default function AdminPage() {
   function updateField<K extends keyof Product>(field: K, value: Product[K]) {
     setEditingProduct((current) => {
       const next = { ...current, [field]: value };
-      if (field === "name" && (!current.id || current.id === current.slug)) {
+      // Only auto-generate id/slug from the name while creating a new product.
+      // When editing an existing product, preserve its id/slug so renaming updates the same record.
+      if (field === "name" && !editingOriginalId && (!current.id || current.id === current.slug)) {
         next.slug = slugify(String(value));
         next.id = next.slug;
       }
@@ -1298,7 +1417,8 @@ export default function AdminPage() {
 
   async function handleSaveProduct(e?: FormEvent) {
     if (e) e.preventDefault();
-    const productId = editingProduct.id || slugify(editingProduct.slug || editingProduct.name);
+    const productId = editingOriginalId || editingProduct.id || slugify(editingProduct.slug || editingProduct.name);
+    const productSlug = editingOriginalId ? (editingProduct.slug || editingOriginalId) : productId;
 
     if (!productId || !editingProduct.name.trim()) {
       showToast("error", "Product name and slug are required.");
@@ -1350,7 +1470,8 @@ export default function AdminPage() {
       const payload: Product = {
         ...editingProduct,
         id: productId,
-        slug: productId,
+        slug: productSlug,
+        name: editingProduct.name.trim(),
         price: effectivePrice,
         stockQuantity: effectiveStock,
         lowStockThreshold: Math.max(0, Math.trunc(editingProduct.lowStockThreshold || 3)),
@@ -1363,7 +1484,9 @@ export default function AdminPage() {
       };
 
       await saveProduct(payload);
-      await refreshProducts();
+      setEditingOriginalId(productId);
+      setEditingProduct(payload);
+      await Promise.all([refreshProducts(), refreshCategories()]);
       setIsSaving(false);
       showToast("success", `Saved "${payload.name}" successfully.`);
       setActiveTab("catalog");
@@ -1553,9 +1676,8 @@ export default function AdminPage() {
           const items: Product[] = raw.slice(0, 200).map((item, idx) => {
             const name = String(item.name || `Item ${idx + 1}`).trim().slice(0, 160);
             const slug = slugify(item.slug || name).slice(0, 100);
-            const category: ProductCategory = PRODUCT_CATEGORIES.includes(item.category)
-              ? item.category
-              : "IEMs";
+            const rawCat = typeof item.category === "string" ? item.category.trim().slice(0, 60) : "";
+            const category: ProductCategory = rawCat || "IEMs";
             const price = Math.max(0, Math.round(Number(item.price) || 0));
             const stock = Math.max(0, Math.trunc(Number(item.stockQuantity) || 15));
             const img = normalizeImagePath(String(item.imageUrl || item.imageUrls?.[0] || ""));
@@ -1609,10 +1731,8 @@ export default function AdminPage() {
       const cleanCols = matches.map((m) => m.replace(/^"(.*)"$/, "$1").trim());
 
       const name = (cleanCols[0] || `Imported Product ${i}`).slice(0, 160);
-      const catInput = cleanCols[1] || "IEMs";
-      const category: ProductCategory = PRODUCT_CATEGORIES.includes(catInput as ProductCategory)
-        ? (catInput as ProductCategory)
-        : "IEMs";
+      const catInput = (cleanCols[1] || "IEMs").trim().slice(0, 60);
+      const category: ProductCategory = catInput || "IEMs";
       const price = Math.max(0, Math.round(Number(cleanCols[2]) || 500));
       const stock = Math.max(0, Math.trunc(Number(cleanCols[3]) || 15));
       const imgUrl = normalizeImagePath(cleanCols[4] || "");
@@ -1632,7 +1752,7 @@ export default function AdminPage() {
         imageUrl: imgUrl,
         imageUrls: imgUrl ? [imgUrl] : [],
         description: desc,
-        specs: rawSpecs.length > 0 ? rawSpecs : CATEGORY_PRESETS[category].defaultSpecs,
+        specs: rawSpecs.length > 0 ? rawSpecs : getCategoryPreset(category).defaultSpecs,
         inStock: stock > 0,
         stockQuantity: stock,
         lowStockThreshold: 3,
@@ -1954,7 +2074,7 @@ export default function AdminPage() {
             <line x1="12" y1="8" x2="12" y2="16" />
             <line x1="8" y1="12" x2="16" y2="12" />
           </svg>
-          <span>{editingProduct.id ? "Edit Product" : "Quick Add"}</span>
+          <span>{editingOriginalId ? "Edit Product" : "Quick Add"}</span>
         </button>
         <button
           className={`admin-nav-tab ${activeTab === "bulk" ? "active" : ""}`}
@@ -2028,6 +2148,132 @@ export default function AdminPage() {
       {/* TAB 1: CATALOG INVENTORY */}
       {activeTab === "catalog" && (
         <section className="admin-table-wrap">
+          {/* Product Categories Manager */}
+          <div
+            style={{
+              padding: "16px",
+              marginBottom: "18px",
+              borderRadius: "12px",
+              background: "rgba(10, 16, 30, 0.72)",
+              border: "1px solid rgba(0, 229, 255, 0.18)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+              <div>
+                <p className="category-label" style={{ marginBottom: "4px" }}>Catalog Categories</p>
+                <h3 style={{ margin: 0, fontSize: "1rem", color: "#f8fafc" }}>
+                  Manage Product Categories ({categories.length || availableCategories.length})
+                </h3>
+                <p className="field-help" style={{ margin: "4px 0 0" }}>
+                  Rename existing categories, add new ones (e.g. Keycaps, Gaming), or delete unused categories. Renaming updates every assigned product automatically.
+                </p>
+              </div>
+              <form onSubmit={handleCreateCategory} style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                <input
+                  value={newCategoryLabel}
+                  onChange={(e) => setNewCategoryLabel(e.target.value)}
+                  placeholder="New category name..."
+                  style={{
+                    padding: "8px 12px",
+                    borderRadius: "8px",
+                    background: "rgba(5, 7, 13, 0.9)",
+                    border: "1px solid rgba(0, 229, 255, 0.25)",
+                    color: "#f8fafc",
+                    fontSize: "0.86rem",
+                    minWidth: "180px",
+                  }}
+                />
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={isSavingCategory}
+                  style={{ padding: "8px 14px", fontSize: "0.82rem" }}
+                >
+                  + Add Category
+                </button>
+              </form>
+            </div>
+
+            {categories.length > 0 && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "8px" }}>
+                {categories.map((cat) => {
+                  const draft = categoryDraftLabels[cat.id] ?? cat.label;
+                  const isDirty = draft.trim() !== "" && draft.trim() !== cat.label;
+                  const prodCount = products.filter((p) => p.category === cat.label).length;
+                  return (
+                    <div
+                      key={cat.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        background: "rgba(15, 23, 42, 0.78)",
+                        border: "1px solid rgba(148, 163, 184, 0.16)",
+                      }}
+                    >
+                      <input
+                        value={draft}
+                        onChange={(e) =>
+                          setCategoryDraftLabels((prev) => ({ ...prev, [cat.id]: e.target.value }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && isDirty) {
+                            e.preventDefault();
+                            void handleRenameCategory(cat);
+                          }
+                        }}
+                        aria-label={`Category name for ${cat.label}`}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          padding: "6px 8px",
+                          borderRadius: "6px",
+                          background: "rgba(5, 7, 13, 0.85)",
+                          border: isDirty
+                            ? "1px solid rgba(0, 229, 255, 0.65)"
+                            : "1px solid rgba(148, 163, 184, 0.2)",
+                          color: "#f8fafc",
+                          fontSize: "0.84rem",
+                        }}
+                      />
+                      <span
+                        title={`${prodCount} product(s) in ${cat.label}`}
+                        style={{ fontSize: "0.72rem", color: "#94a3b8", whiteSpace: "nowrap" }}
+                      >
+                        ({prodCount})
+                      </span>
+                      <button
+                        type="button"
+                        className="copy-mini-btn"
+                        disabled={!isDirty || isSavingCategory}
+                        onClick={() => void handleRenameCategory(cat)}
+                        style={{
+                          color: isDirty ? "#00e5ff" : "#64748b",
+                          borderColor: isDirty ? "rgba(0, 229, 255, 0.45)" : undefined,
+                          padding: "5px 8px",
+                        }}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className="copy-mini-btn"
+                        disabled={isSavingCategory}
+                        onClick={() => void handleDeleteCategory(cat)}
+                        style={{ color: "#f87171", padding: "5px 8px" }}
+                        title={prodCount > 0 ? "Move products out of this category before deleting" : `Delete ${cat.label}`}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="admin-toolbar">
             <label>
               Search Catalog
@@ -2044,7 +2290,7 @@ export default function AdminPage() {
                 onChange={(e) => setCategoryFilter(e.target.value as typeof categoryFilter)}
               >
                 <option value="All">All Categories</option>
-                {PRODUCT_CATEGORIES.map((cat) => (
+                {availableCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -2291,7 +2537,7 @@ export default function AdminPage() {
             <div className="editor-heading" style={{ marginBottom: "18px" }}>
               <div>
                 <p className="category-label">Product Creator</p>
-                <h2>{editingProduct.id ? `Edit: ${editingProduct.name}` : "Fast Product Creator"}</h2>
+                <h2>{editingOriginalId ? `Edit: ${editingProduct.name}` : "Fast Product Creator"}</h2>
               </div>
               <button
                 className="ghost-button"
@@ -2307,8 +2553,8 @@ export default function AdminPage() {
               Select a category to pre-fill smart audio specs and attributes:
             </p>
             <div className="preset-selector">
-              {PRODUCT_CATEGORIES.map((cat) => {
-                const preset = CATEGORY_PRESETS[cat];
+              {availableCategories.map((cat) => {
+                const preset = getCategoryPreset(cat);
                 return (
                   <button
                     key={cat}
@@ -2356,7 +2602,7 @@ export default function AdminPage() {
                     value={editingProduct.category}
                     onChange={(e) => applyPreset(e.target.value as ProductCategory)}
                   >
-                    {PRODUCT_CATEGORIES.map((cat) => (
+                    {availableCategories.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>
@@ -2729,7 +2975,7 @@ export default function AdminPage() {
               </div>
 
               <button className="primary-button wide" disabled={isSaving} type="submit">
-                {isSaving ? "Saving to Store..." : editingProduct.id ? "Update Product" : "Save Product to Store"}
+                {isSaving ? "Saving to Store..." : editingOriginalId ? "Update Product" : "Save Product to Store"}
               </button>
             </form>
           </div>
@@ -3061,6 +3307,7 @@ export default function AdminPage() {
           onSave={(cfg) => handleSaveCmsConfig(cfg || cmsConfig)}
           isSaving={isSavingCms}
           products={products}
+          categories={availableCategories}
           onToggleProductFeatured={toggleFeatured}
           onToggleProductActive={toggleActive}
           onCompressImage={handleCmsImageUpload}

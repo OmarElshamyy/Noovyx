@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import type { Product, ProductCategory } from "../../types";
+import React, { useMemo, useState } from "react";
+import type { Product } from "../../types";
 import { PRODUCT_CATEGORIES, formatCurrency } from "../../products";
 import {
   DEFAULT_STOREFRONT_CONFIG,
@@ -33,21 +33,20 @@ interface AdminHomepageEditorProps {
   onSave: (cfg?: StorefrontConfig) => Promise<void>;
   isSaving: boolean;
   products: Product[];
+  categories?: string[];
   onToggleProductFeatured: (product: Product) => Promise<void>;
   onToggleProductActive: (product: Product) => Promise<void>;
   onCompressImage: (file: File, removeWhiteBg?: boolean) => Promise<string>;
   showToast: (type: "success" | "error", text: string) => void;
 }
 
-const MENU_TAB_OPTIONS: { id: MenuTab; label: string }[] = [
-  { id: "all", label: "All Products" },
-  { id: "iems", label: "KZ IEMs" },
-  { id: "wireless", label: "Wireless" },
-  { id: "cables", label: "Cables" },
-  { id: "gamers", label: "For Gamers" },
-  { id: "dacs", label: "Hi-Fi DACs" },
-  { id: "accessories", label: "Accessories" },
-];
+function toCategoryTabId(label: string): string {
+  return label
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 export function AdminHomepageEditor({
   config,
@@ -55,11 +54,37 @@ export function AdminHomepageEditor({
   onSave,
   isSaving,
   products,
+  categories,
   onToggleProductFeatured,
   onToggleProductActive,
   onCompressImage,
   showToast,
 }: AdminHomepageEditorProps) {
+  const liveCategories = useMemo(() => {
+    const base = categories && categories.length > 0 ? categories : [...PRODUCT_CATEGORIES];
+    const fromProducts = products.map((p) => p.category).filter(Boolean);
+    return Array.from(new Set([...base, ...fromProducts]));
+  }, [categories, products]);
+
+  const menuTabOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    map.set("all", "All Products");
+    for (const cat of liveCategories) {
+      const id = toCategoryTabId(cat);
+      if (id && !map.has(id)) {
+        map.set(id, cat);
+      }
+    }
+    if (!map.has("gamers")) map.set("gamers", "For Gamers");
+    if (!map.has("accessories")) map.set("accessories", "Accessories");
+    for (const link of config.header.navLinks || []) {
+      if (link.id && !map.has(link.id)) map.set(link.id, link.label || link.id);
+    }
+    for (const dc of config.header.drawerCategories || []) {
+      if (dc.id && !map.has(dc.id)) map.set(dc.id, dc.label || dc.id);
+    }
+    return Array.from(map.entries()).map(([id, label]) => ({ id: id as MenuTab, label }));
+  }, [config.header.drawerCategories, config.header.navLinks, liveCategories]);
   const [subTab, setSubTab] = useState<CmsSubTab>("overview");
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
   const [activeStyleIdx, setActiveStyleIdx] = useState<number>(0);
@@ -986,7 +1011,7 @@ export function AdminHomepageEditor({
                       onChange={(e) => updateCurrentSlide({ targetCategory: e.target.value })}
                     >
                       <option value="All">All Products</option>
-                      {PRODUCT_CATEGORIES.map((c) => (
+                      {liveCategories.map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
@@ -1242,7 +1267,7 @@ export function AdminHomepageEditor({
                       updateSection("header", { navLinks: next });
                     }}
                   >
-                    {MENU_TAB_OPTIONS.map((o) => (
+                    {menuTabOptions.map((o) => (
                       <option key={o.id} value={o.id}>
                         Target: {o.label}
                       </option>
@@ -1300,7 +1325,7 @@ export function AdminHomepageEditor({
                 value={newNavTab}
                 onChange={(e) => setNewNavTab(e.target.value as MenuTab)}
               >
-                {MENU_TAB_OPTIONS.map((o) => (
+                {menuTabOptions.map((o) => (
                   <option key={o.id} value={o.id}>
                     Target: {o.label}
                   </option>
@@ -1394,7 +1419,7 @@ export function AdminHomepageEditor({
                       updateSection("header", { drawerCategories: next });
                     }}
                   >
-                    {MENU_TAB_OPTIONS.map((o) => (
+                    {menuTabOptions.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.label}
                       </option>
@@ -1458,7 +1483,7 @@ export function AdminHomepageEditor({
                 value={newDrawerTab}
                 onChange={(e) => setNewDrawerTab(e.target.value as MenuTab)}
               >
-                {MENU_TAB_OPTIONS.map((o) => (
+                {menuTabOptions.map((o) => (
                   <option key={o.id} value={o.id}>
                     Target: {o.label}
                   </option>
@@ -1800,7 +1825,7 @@ export function AdminHomepageEditor({
                           <select
                             style={{ ...inputStyle, width: "auto", padding: "6px 8px" }}
                             value={
-                              ["All", ...PRODUCT_CATEGORIES, "Accessories", "Gamers"].includes(cat.filterValue)
+                              ["All", ...liveCategories, "Accessories", "Gamers"].includes(cat.filterValue)
                                 ? cat.filterValue
                                 : ""
                             }
@@ -1813,7 +1838,7 @@ export function AdminHomepageEditor({
                           >
                             <option value="">Preset...</option>
                             <option value="All">All Products</option>
-                            {PRODUCT_CATEGORIES.map((pc) => (
+                            {liveCategories.map((pc) => (
                               <option key={pc} value={pc}>
                                 {pc}
                               </option>
@@ -1915,7 +1940,7 @@ export function AdminHomepageEditor({
                 <select
                   style={{ ...inputStyle, width: "auto" }}
                   value={
-                    ["All", ...PRODUCT_CATEGORIES, "Accessories", "Gamers"].includes(newCatalogCatFilter)
+                    ["All", ...liveCategories, "Accessories", "Gamers"].includes(newCatalogCatFilter)
                       ? newCatalogCatFilter
                       : ""
                   }
@@ -1930,7 +1955,7 @@ export function AdminHomepageEditor({
                 >
                   <option value="">Pick Target Preset...</option>
                   <option value="All">All</option>
-                  {PRODUCT_CATEGORIES.map((pc) => (
+                  {liveCategories.map((pc) => (
                     <option key={pc} value={pc}>
                       {pc}
                     </option>

@@ -16,7 +16,7 @@ import { getSupabaseBrowserClient } from "./lib/supabase/client";
 import { getDataBackendMode, getSupabasePublishableKey, getSupabaseUrl } from "./lib/supabase/env";
 import { products as seedProducts } from "./products";
 import { sanitizeImageSrc } from "./storefrontConfig";
-import type { Product, ProductCategory, ProductVariant } from "./types";
+import type { CategoryRecord, Product, ProductCategory, ProductVariant } from "./types";
 
 const PRODUCT_COLLECTION = "products";
 const STOREFRONT_SETTINGS_DOC = "storefront";
@@ -31,16 +31,16 @@ export interface CatalogState {
   updatedAt: number;
 }
 
-const allowedCategories: ProductCategory[] = [
-  "IEMs",
-  "Wireless",
-  "Cables",
-  "Ear tips",
-  "Cases",
-  "DACs",
+const DEFAULT_CATEGORY_RECORDS: CategoryRecord[] = [
+  { id: "iems", label: "IEMs", blurb: "In-ear monitors engineered for stage and gaming.", image: "/categories/iems.jpg", sortOrder: 0, isVisible: true },
+  { id: "wireless", label: "Wireless", blurb: "Low-latency Bluetooth hooks and adapters.", image: "/categories/wireless.jpg", sortOrder: 1, isVisible: true },
+  { id: "cables", label: "Cables", blurb: "Braided audiophile upgrade cables.", image: "/categories/cables.jpg", sortOrder: 2, isVisible: true },
+  { id: "ear-tips", label: "Ear tips", blurb: "Acoustic silicone and memory foam ear tips.", image: "/categories/ear-tips.jpg", sortOrder: 3, isVisible: true },
+  { id: "cases", label: "Cases", blurb: "Shockproof carrying cases.", image: "/categories/cases.jpg", sortOrder: 4, isVisible: true },
+  { id: "dacs", label: "DACs", blurb: "Portable Type-C Hi-Res DAC amplifiers.", image: "/categories/dacs.jpg", sortOrder: 5, isVisible: true },
 ];
 
-const CATEGORY_LABEL_TO_ID: Record<ProductCategory, string> = {
+const CATEGORY_LABEL_TO_ID: Record<string, string> = {
   IEMs: "iems",
   Wireless: "wireless",
   Cables: "cables",
@@ -67,16 +67,28 @@ function cleanNumber(value: unknown, fallback = 0) {
   return Number.isFinite(num) ? num : fallback;
 }
 
+export function slugifyCategoryId(label: string): string {
+  const mapped = CATEGORY_LABEL_TO_ID[label.trim()];
+  if (mapped) return mapped;
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "")
+    .slice(0, 60);
+  return slug || "iems";
+}
+
 function categoryToId(category: ProductCategory): string {
-  return CATEGORY_LABEL_TO_ID[category] || "iems";
+  return slugifyCategoryId(category);
 }
 
 function categoryFromRow(categoryId: unknown, label?: unknown): ProductCategory {
-  if (typeof label === "string" && allowedCategories.includes(label as ProductCategory)) {
-    return label as ProductCategory;
+  if (typeof label === "string" && label.trim().length > 0) {
+    return label.trim().slice(0, 60);
   }
   const key = typeof categoryId === "string" ? categoryId.trim().toLowerCase() : "";
-  return CATEGORY_ID_TO_LABEL[key] || "IEMs";
+  return CATEGORY_ID_TO_LABEL[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : "IEMs");
 }
 
 function getSupabaseReadClient() {
@@ -175,9 +187,7 @@ export function productFromData(id: string, data: Record<string, unknown>): Prod
     id,
     slug: cleanText(data.slug, id).slice(0, 100),
     name: cleanText(data.name, "Untitled product").slice(0, 160),
-    category: allowedCategories.includes(category as ProductCategory)
-      ? (category as ProductCategory)
-      : "IEMs",
+    category: category ? category.slice(0, 60) : "IEMs",
     price: Math.max(0, Math.round(cleanNumber(data.price, 0))),
     image: cleanText(data.image, "KZ").slice(0, 4).toUpperCase(),
     imageUrl,
@@ -206,7 +216,7 @@ function productToPlainObject(product: Product): Record<string, unknown> {
     id: (product.id || product.slug).trim().slice(0, 100),
     slug: (product.slug || product.id).trim().slice(0, 100),
     name: product.name.trim().slice(0, 160),
-    category: allowedCategories.includes(product.category) ? product.category : "IEMs",
+    category: (product.category || "").trim().slice(0, 60) || "IEMs",
     price: Math.max(0, Math.round(Number(product.price) || 0)),
     image: (product.image || "KZ").trim().slice(0, 4).toUpperCase(),
     imageUrl: safeImageUrl,
@@ -571,11 +581,38 @@ export async function saveProduct(product: Product): Promise<void> {
       slug: product.slug || productId,
     });
     const desiredStock = Math.max(0, Math.trunc(Number(plain.stockQuantity) || 0));
-    const categoryId = categoryToId(plain.category as ProductCategory);
+    const categoryLabel = String(plain.category || "IEMs").trim().slice(0, 60);
+    let categoryId = categoryToId(categoryLabel);
+
+    // Resolve category_id by exact label match first (supports renamed categories like "Cases" -> "Keycaps")
+    const { data: allCats } = await supabase
+      .from("categories")
+      .select("id, label")
+      .limit(100);
+
+    const matchedCat = (allCats || []).find(
+      (c) =>
+        String(c.label || "").trim().toLowerCase() === categoryLabel.toLowerCase() ||
+        String(c.id || "").trim().toLowerCase() === categoryId.toLowerCase(),
+    );
+
+    if (matchedCat) {
+      categoryId = String(matchedCat.id);
+    } else {
+      const { error: catCreateErr } = await supabase.from("categories").insert({
+        id: categoryId,
+        label: categoryLabel,
+        sort_order: (allCats || []).length,
+        is_visible: true,
+      });
+      if (catCreateErr && catCreateErr.code !== "23505") {
+        throw new Error(`Failed to create category "${categoryLabel}": ${catCreateErr.message}`);
+      }
+    }
 
     const { data: existing } = await supabase
       .from("products")
-      .select("id, stock_quantity, has_variants")
+      .select("id, stock_quantity, has_variants, is_archived")
       .eq("id", productId)
       .maybeSingle();
 
@@ -593,6 +630,7 @@ export async function saveProduct(product: Product): Promise<void> {
           specs: plain.specs,
           low_stock_threshold: plain.lowStockThreshold,
           is_active: plain.isActive,
+          is_archived: false,
           featured: plain.featured,
         })
         .eq("id", productId);
@@ -1039,5 +1077,134 @@ export async function deleteProduct(productId: string): Promise<void> {
         { merge: true },
       ),
     ]);
+  }
+}
+
+/**
+ * Loads all product categories from Supabase `public.categories` (ordered by sort_order).
+ */
+export async function getCategories(): Promise<CategoryRecord[]> {
+  const mode = getDataBackendMode();
+  if (mode === "supabase" || mode === "hybrid") {
+    const supabase = getSupabaseReadClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("categories")
+        .select("id, label, blurb, image, sort_order, is_visible")
+        .order("sort_order", { ascending: true })
+        .order("id", { ascending: true });
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        return data.map((row) => ({
+          id: cleanText(row.id),
+          label: cleanText(row.label, cleanText(row.id)),
+          blurb: cleanText(row.blurb),
+          image: cleanText(row.image),
+          sortOrder: Math.trunc(cleanNumber(row.sort_order, 0)),
+          isVisible: row.is_visible !== false,
+        }));
+      }
+    }
+  }
+  return DEFAULT_CATEGORY_RECORDS;
+}
+
+/**
+ * Creates or updates a product category in Supabase `public.categories`.
+ */
+export async function saveCategory(input: {
+  id?: string;
+  label: string;
+  blurb?: string;
+  image?: string;
+  sortOrder?: number;
+  isVisible?: boolean;
+}): Promise<CategoryRecord> {
+  const label = input.label.trim().slice(0, 60);
+  if (!label) {
+    throw new Error("Category name is required.");
+  }
+  const id = (input.id || "").trim() || slugifyCategoryId(label);
+  const mode = getDataBackendMode();
+
+  if (mode === "supabase" || mode === "hybrid") {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      throw new Error("Supabase is not configured.");
+    }
+
+    const { error } = await supabase.from("categories").upsert(
+      {
+        id,
+        label,
+        blurb: (input.blurb || "").trim().slice(0, 300),
+        image: (input.image || "").trim().slice(0, 500),
+        sort_order: Math.max(0, Math.trunc(Number(input.sortOrder ?? 0))),
+        is_visible: input.isVisible !== false,
+      },
+      { onConflict: "id" },
+    );
+
+    if (error) {
+      throw new Error(`Failed to save category "${label}": ${error.message}`);
+    }
+
+    if (typeof window !== "undefined") {
+      fetch("/api/revalidate", { method: "POST" }).catch(() => {});
+    }
+  }
+
+  return {
+    id,
+    label,
+    blurb: (input.blurb || "").trim(),
+    image: (input.image || "").trim(),
+    sortOrder: Math.max(0, Math.trunc(Number(input.sortOrder ?? 0))),
+    isVisible: input.isVisible !== false,
+  };
+}
+
+/**
+ * Deletes an unused product category from Supabase `public.categories`.
+ * If products still reference this category, throws a helpful error so nothing breaks.
+ */
+export async function deleteCategory(categoryId: string): Promise<void> {
+  const cleanId = categoryId.trim();
+  if (!cleanId) return;
+
+  const mode = getDataBackendMode();
+  if (mode === "supabase" || mode === "hybrid") {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      throw new Error("Supabase is not configured.");
+    }
+
+    const { count } = await supabase
+      .from("products")
+      .select("id", { count: "exact", head: true })
+      .eq("category_id", cleanId)
+      .eq("is_archived", false);
+
+    if ((count ?? 0) > 0) {
+      throw new Error(
+        `Cannot delete this category while ${count} product(s) are assigned to it. Reassign those products first, or rename the category instead.`,
+      );
+    }
+
+    // Reassign archived products referencing this category to 'iems' so FK does not block deletion
+    await supabase
+      .from("products")
+      .update({ category_id: "iems" })
+      .eq("category_id", cleanId)
+      .eq("is_archived", true);
+
+    const { error } = await supabase.from("categories").delete().eq("id", cleanId);
+    if (error) {
+      throw new Error(`Failed to delete category: ${error.message}`);
+    }
+
+    if (typeof window !== "undefined") {
+      fetch("/api/revalidate", { method: "POST" }).catch(() => {});
+    }
   }
 }

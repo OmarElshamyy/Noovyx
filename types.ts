@@ -1,10 +1,13 @@
-export type ProductCategory =
-  | "IEMs"
-  | "Wireless"
-  | "Cables"
-  | "Ear tips"
-  | "Cases"
-  | "DACs";
+export type ProductCategory = string;
+
+export type CategoryRecord = {
+  id: string;
+  label: string;
+  blurb?: string;
+  image?: string;
+  sortOrder: number;
+  isVisible: boolean;
+};
 
 export type ProductVariant = {
   id: string;
