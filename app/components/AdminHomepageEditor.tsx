@@ -3165,20 +3165,20 @@ export function AdminHomepageEditor({
                 }}
               >
                 <div>
-                  <strong style={{ color: "var(--cyan)" }}>Option A — Meta WhatsApp Business Cloud API (Official):</strong>{" "}
+                  <strong style={{ color: "#34d399" }}>Option A — WAHA Self-Hosted ($0/month):</strong>{" "}
+                  <code>WAHA_API_URL</code>, <code>WAHA_API_KEY</code> (optional: <code>WAHA_SESSION</code>, default <code>default</code>)
+                </div>
+                <div>
+                  <strong style={{ color: "#34d399" }}>Option B — Evolution API Self-Hosted ($0/month):</strong>{" "}
+                  <code>EVOLUTION_API_URL</code>, <code>EVOLUTION_API_KEY</code>, <code>EVOLUTION_INSTANCE</code>
+                </div>
+                <div>
+                  <strong style={{ color: "var(--cyan)" }}>Option C — Meta WhatsApp Business Cloud API (Official):</strong>{" "}
                   <code>WHATSAPP_PHONE_NUMBER_ID</code>, <code>WHATSAPP_ACCESS_TOKEN</code> (optional: <code>WHATSAPP_TEMPLATE_NAME</code>, <code>WHATSAPP_TEMPLATE_LANG</code>)
                 </div>
                 <div>
-                  <strong style={{ color: "var(--cyan)" }}>Option B — UltraMsg (Uses your existing WhatsApp number):</strong>{" "}
-                  <code>ULTRAMSG_INSTANCE_ID</code>, <code>ULTRAMSG_TOKEN</code>
-                </div>
-                <div>
-                  <strong style={{ color: "var(--cyan)" }}>Option C — Twilio WhatsApp API:</strong>{" "}
-                  <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, <code>TWILIO_WHATSAPP_FROM</code>
-                </div>
-                <div>
-                  <strong style={{ color: "var(--cyan)" }}>Option D — Custom Webhook (n8n / Make / Zapier / Evolution API):</strong>{" "}
-                  <code>WHATSAPP_WEBHOOK_URL</code> (optional: <code>WHATSAPP_WEBHOOK_SECRET</code>)
+                  <strong style={{ color: "var(--cyan)" }}>Option D — UltraMsg / Twilio / Custom Webhook:</strong>{" "}
+                  <code>ULTRAMSG_INSTANCE_ID</code> + <code>ULTRAMSG_TOKEN</code>, or <code>TWILIO_*</code>, or <code>WHATSAPP_WEBHOOK_URL</code>
                 </div>
               </div>
             )}

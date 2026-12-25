@@ -1,7 +1,7 @@
 import { formatCurrency } from "../products";
 import { normalizeWhatsAppNumber } from "./whatsapp";
 
-export type WhatsAppProviderName = "meta" | "ultramsg" | "twilio" | "webhook";
+export type WhatsAppProviderName = "meta" | "waha" | "evolution" | "ultramsg" | "twilio" | "webhook";
 
 export type WhatsAppReceiptOrder = {
   orderId: string;
@@ -36,6 +36,16 @@ export function getConfiguredWhatsAppProvider(): {
 } {
   if (process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() && process.env.WHATSAPP_ACCESS_TOKEN?.trim()) {
     return { configured: true, provider: "meta", providerLabel: "Meta WhatsApp Cloud API" };
+  }
+  if (process.env.WAHA_API_URL?.trim()) {
+    return { configured: true, provider: "waha", providerLabel: "WAHA Self-Hosted WhatsApp" };
+  }
+  if (
+    process.env.EVOLUTION_API_URL?.trim() &&
+    process.env.EVOLUTION_API_KEY?.trim() &&
+    process.env.EVOLUTION_INSTANCE?.trim()
+  ) {
+    return { configured: true, provider: "evolution", providerLabel: "Evolution API Self-Hosted WhatsApp" };
   }
   if (process.env.ULTRAMSG_INSTANCE_ID?.trim() && process.env.ULTRAMSG_TOKEN?.trim()) {
     return { configured: true, provider: "ultramsg", providerLabel: "UltraMsg WhatsApp Gateway" };
@@ -180,6 +190,71 @@ async function sendViaMetaCloudApi(
   }
 
   return { status: "sent", provider: "meta" };
+}
+
+async function sendViaWaha(toDigits: string, message: string): Promise<WhatsAppSendResult> {
+  const baseUrl = process.env.WAHA_API_URL!.trim().replace(/\/+$/, "");
+  const apiKey = process.env.WAHA_API_KEY?.trim();
+  const session = process.env.WAHA_SESSION?.trim() || "default";
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (apiKey) {
+    headers["X-Api-Key"] = apiKey;
+  }
+
+  const res = await fetch(`${baseUrl}/api/sendText`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      session,
+      chatId: `${toDigits}@c.us`,
+      text: message,
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    return {
+      status: "failed",
+      provider: "waha",
+      error: `WAHA ${res.status}: ${errText.slice(0, 200)}`,
+    };
+  }
+
+  return { status: "sent", provider: "waha" };
+}
+
+async function sendViaEvolution(toDigits: string, message: string): Promise<WhatsAppSendResult> {
+  const baseUrl = process.env.EVOLUTION_API_URL!.trim().replace(/\/+$/, "");
+  const apiKey = process.env.EVOLUTION_API_KEY!.trim();
+  const instance = process.env.EVOLUTION_INSTANCE!.trim();
+
+  const res = await fetch(`${baseUrl}/message/sendText/${encodeURIComponent(instance)}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: apiKey,
+    },
+    body: JSON.stringify({
+      number: toDigits,
+      text: message,
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    return {
+      status: "failed",
+      provider: "evolution",
+      error: `Evolution API ${res.status}: ${errText.slice(0, 200)}`,
+    };
+  }
+
+  return { status: "sent", provider: "evolution" };
 }
 
 async function sendViaUltraMsg(toDigits: string, message: string): Promise<WhatsAppSendResult> {
@@ -336,6 +411,12 @@ export async function sendWhatsAppOrderReceipt(
   try {
     if (providerInfo.provider === "meta") {
       return await sendViaMetaCloudApi(toDigits, message, order);
+    }
+    if (providerInfo.provider === "waha") {
+      return await sendViaWaha(toDigits, message);
+    }
+    if (providerInfo.provider === "evolution") {
+      return await sendViaEvolution(toDigits, message);
     }
     if (providerInfo.provider === "ultramsg") {
       return await sendViaUltraMsg(toDigits, message);
