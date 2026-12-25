@@ -82,6 +82,7 @@ export type OrderSubmitResult = {
   discountAmount?: number | null;
   grandTotal?: number | null;
   idempotentReplay?: boolean;
+  whatsappReceiptStatus?: "sent" | "not_configured" | "failed" | "disabled";
   items: OrderInquiryInput["items"];
 };
 

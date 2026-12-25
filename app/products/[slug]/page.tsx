@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { formatCurrency, products as defaultProducts } from "../../../products";
 import { getPublicProducts } from "../../../productService";
 import { DEFAULT_STOREFRONT_CONFIG, loadStorefrontConfig } from "../../../storefrontConfig";
-import { buildWhatsAppUrl, formatProductWhatsAppMessage } from "../../../lib/whatsapp";
 import type { Product } from "../../../types";
 
 export const dynamic = "force-dynamic";
@@ -338,37 +337,6 @@ export default async function ProductDetailPage({
             >
               Order with Cash on Delivery →
             </a>
-            {cmsConfig.whatsappOrder?.enabled !== false &&
-            cmsConfig.whatsappOrder?.showProductButton !== false &&
-            product.inStock ? (
-              <a
-                href={buildWhatsAppUrl(
-                  cmsConfig.whatsappOrder?.phoneNumber || cmsConfig.header.whatsappNumber,
-                  formatProductWhatsAppMessage({
-                    product,
-                    quantity: 1,
-                    unitPrice: product.price,
-                    greeting: cmsConfig.whatsappOrder?.greetingTemplate,
-                  }),
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  padding: "12px 20px",
-                  borderRadius: "8px",
-                  background: "rgba(37, 211, 102, 0.14)",
-                  border: "1px solid rgba(37, 211, 102, 0.55)",
-                  color: "#86efac",
-                  fontWeight: 700,
-                  textDecoration: "none",
-                }}
-              >
-                Order via WhatsApp
-              </a>
-            ) : null}
             <Link
               href="/#catalog"
               className="kz-btn-secondary"

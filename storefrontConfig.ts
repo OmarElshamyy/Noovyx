@@ -557,10 +557,10 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   whatsappOrder: {
     enabled: true,
     phoneNumber: "201000000000",
-    showProductButton: true,
+    showProductButton: false,
     showCheckoutButton: false,
     autoOpenAfterOrder: true,
-    greetingTemplate: "Hello Noovyx! I would like to place an order:",
+    greetingTemplate: "Thank you for your order! Here is your official Noovyx order receipt:",
   },
   finalCta: {
     enabled: true,

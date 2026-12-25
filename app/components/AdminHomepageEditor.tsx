@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { Product } from "../../types";
 import { PRODUCT_CATEGORIES, formatCurrency } from "../../products";
 import {
@@ -16,7 +16,6 @@ import {
   type SupportStripItemConfig,
   type CatalogCategoryItemConfig,
 } from "../../storefrontConfig";
-import { buildWhatsAppUrl, normalizeWhatsAppNumber } from "../../lib/whatsapp";
 import type { MenuTab } from "./SiteHeader";
 
 type CmsSubTab =
@@ -102,6 +101,69 @@ export function AdminHomepageEditor({
   const [newDrawerLabel, setNewDrawerLabel] = useState("");
   const [newDrawerTab, setNewDrawerTab] = useState<MenuTab>("iems");
   const [newDrawerImage, setNewDrawerImage] = useState("/products/kz-castor-bass.png");
+  const [waServerStatus, setWaServerStatus] = useState<{
+    loaded: boolean;
+    configured: boolean;
+    providerLabel: string;
+  }>({ loaded: false, configured: false, providerLabel: "Checking..." });
+  const [waTestPhone, setWaTestPhone] = useState("");
+  const [isSendingWaTest, setIsSendingWaTest] = useState(false);
+
+  useEffect(() => {
+    if (subTab !== "whatsapp") return;
+    let active = true;
+    fetch("/api/admin/whatsapp-status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { configured?: boolean; providerLabel?: string } | null) => {
+        if (!active) return;
+        if (data) {
+          setWaServerStatus({
+            loaded: true,
+            configured: Boolean(data.configured),
+            providerLabel: data.providerLabel || "Not configured",
+          });
+        } else {
+          setWaServerStatus({ loaded: true, configured: false, providerLabel: "Not configured" });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setWaServerStatus({ loaded: true, configured: false, providerLabel: "Not configured" });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [subTab]);
+
+  async function handleSendWhatsAppTest() {
+    if (!waTestPhone.trim()) {
+      showToast("error", "Enter a recipient phone number (e.g. 01012345678).");
+      return;
+    }
+    setIsSendingWaTest(true);
+    try {
+      const res = await fetch("/api/admin/whatsapp-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phoneNumber: waTestPhone.trim(),
+          storeName: config.header.brandTitle || "NOOVYX",
+          greeting: waCfg.greetingTemplate,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; provider?: string };
+      if (!res.ok || !data.ok) {
+        showToast("error", data.error || "Could not send test receipt.");
+      } else {
+        showToast("success", `Test WhatsApp receipt sent to ${waTestPhone.trim()} via ${data.provider}!`);
+      }
+    } catch {
+      showToast("error", "Network error while sending test WhatsApp receipt.");
+    } finally {
+      setIsSendingWaTest(false);
+    }
+  }
 
   const faqCfg = config.faq || DEFAULT_STOREFRONT_CONFIG.faq!;
   const waCfg = config.whatsappOrder || {
@@ -412,7 +474,7 @@ export function AdminHomepageEditor({
             { id: "reviews", label: "Reviews" },
             { id: "trust-blog", label: "Trust & Guides" },
             { id: "faq", label: "FAQ" },
-            { id: "whatsapp", label: "WhatsApp Orders" },
+            { id: "whatsapp", label: "WhatsApp Receipts" },
             { id: "footer", label: "CTA & Footer" },
           ] as { id: CmsSubTab; label: string }[]
         ).map((tab) => {
@@ -518,8 +580,8 @@ export function AdminHomepageEditor({
                   editTab: "faq" as CmsSubTab,
                 },
                 {
-                  label: "WhatsApp Ordering & Order Details",
-                  desc: `Number: ${waCfg.phoneNumber || config.header.whatsappNumber || "Not set"}`,
+                  label: "Automated WhatsApp Order Receipts",
+                  desc: "Auto-sends order receipt to customer's WhatsApp on submit",
                   enabled: waCfg.enabled !== false,
                   onToggle: (v: boolean) => updateWhatsAppOrder({ enabled: v }),
                   editTab: "whatsapp" as CmsSubTab,
@@ -3031,7 +3093,7 @@ export function AdminHomepageEditor({
       )}
 
       {/* =====================================================================
-          SUB-TAB 9: WHATSAPP ORDERING & ORDER DETAILS INTEGRATION
+          SUB-TAB 9: AUTOMATED WHATSAPP ORDER RECEIPTS (STORE -> CUSTOMER)
          ===================================================================== */}
       {subTab === "whatsapp" && (
         <div>
@@ -3039,10 +3101,10 @@ export function AdminHomepageEditor({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "14px" }}>
               <div>
                 <h3 style={{ margin: 0, color: "#34d399", fontSize: "1.08rem" }}>
-                  💬 WhatsApp Ordering &amp; Order Details Integration
+                  💬 Automated WhatsApp Order Receipts (Store → Customer)
                 </h3>
                 <p className="field-help" style={{ margin: "4px 0 0" }}>
-                  Let customers order products directly on WhatsApp and send complete formatted order details (items, versions, prices, address, and Order ID) straight to your WhatsApp number.
+                  When a customer clicks <strong>Place Order Request</strong> in the cart, the server saves their order and automatically sends an official WhatsApp order receipt directly to the customer&apos;s phone number.
                 </p>
               </div>
               <label style={{ display: "flex", alignItems: "center", gap: "8px", color: "white", fontWeight: 700, margin: 0, cursor: "pointer" }}>
@@ -3051,13 +3113,92 @@ export function AdminHomepageEditor({
                   checked={waCfg.enabled !== false}
                   onChange={(e) => updateWhatsAppOrder({ enabled: e.target.checked })}
                 />
-                <span>Enable WhatsApp Ordering</span>
+                <span>Send WhatsApp Receipts Automatically</span>
               </label>
             </div>
 
+            {/* Live Server Provider Status Banner */}
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: "10px",
+                marginBottom: "16px",
+                background: waServerStatus.configured
+                  ? "rgba(16, 185, 129, 0.12)"
+                  : "rgba(245, 158, 11, 0.1)",
+                border: waServerStatus.configured
+                  ? "1px solid rgba(52, 211, 153, 0.4)"
+                  : "1px solid rgba(245, 158, 11, 0.38)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "10px",
+              }}
+            >
+              <div>
+                <strong style={{ color: waServerStatus.configured ? "#34d399" : "#fbbf24", fontSize: "0.88rem" }}>
+                  {waServerStatus.configured
+                    ? `✓ Connected: ${waServerStatus.providerLabel}`
+                    : "⚠ Server WhatsApp Provider Not Configured Yet"}
+                </strong>
+                <p className="field-help" style={{ margin: "4px 0 0" }}>
+                  {waServerStatus.configured
+                    ? "Your server is ready to send automated WhatsApp order receipts to customers upon order submission."
+                    : "Add credentials for ONE supported provider in your Vercel Project Environment Variables, then redeploy:"}
+                </p>
+              </div>
+            </div>
+
+            {!waServerStatus.configured && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "10px",
+                  marginBottom: "16px",
+                  background: "rgba(5, 7, 13, 0.85)",
+                  border: "1px solid rgba(148, 163, 184, 0.2)",
+                  fontSize: "0.8rem",
+                  color: "#cbd5e1",
+                  display: "grid",
+                  gap: "8px",
+                }}
+              >
+                <div>
+                  <strong style={{ color: "var(--cyan)" }}>Option A — Meta WhatsApp Business Cloud API (Official):</strong>{" "}
+                  <code>WHATSAPP_PHONE_NUMBER_ID</code>, <code>WHATSAPP_ACCESS_TOKEN</code> (optional: <code>WHATSAPP_TEMPLATE_NAME</code>, <code>WHATSAPP_TEMPLATE_LANG</code>)
+                </div>
+                <div>
+                  <strong style={{ color: "var(--cyan)" }}>Option B — UltraMsg (Uses your existing WhatsApp number):</strong>{" "}
+                  <code>ULTRAMSG_INSTANCE_ID</code>, <code>ULTRAMSG_TOKEN</code>
+                </div>
+                <div>
+                  <strong style={{ color: "var(--cyan)" }}>Option C — Twilio WhatsApp API:</strong>{" "}
+                  <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, <code>TWILIO_WHATSAPP_FROM</code>
+                </div>
+                <div>
+                  <strong style={{ color: "var(--cyan)" }}>Option D — Custom Webhook (n8n / Make / Zapier / Evolution API):</strong>{" "}
+                  <code>WHATSAPP_WEBHOOK_URL</code> (optional: <code>WHATSAPP_WEBHOOK_SECRET</code>)
+                </div>
+              </div>
+            )}
+
             <div className="cms-grid-2" style={{ marginBottom: "16px" }}>
               <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
-                Store WhatsApp Number (Egypt format e.g. 01012345678 or 201012345678)
+                Receipt Intro / Thank-You Message
+                <input
+                  style={{ ...inputStyle, marginTop: "4px" }}
+                  value={waCfg.greetingTemplate}
+                  onChange={(e) => updateWhatsAppOrder({ greetingTemplate: e.target.value })}
+                  placeholder="Thank you for your order! Here is your official Noovyx order receipt:"
+                />
+                <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
+                  Shown near the top of the WhatsApp receipt sent to the customer.
+                </span>
+              </label>
+
+              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+                Store Support WhatsApp Number (Header &amp; Drawer)
                 <input
                   style={{ ...inputStyle, marginTop: "4px" }}
                   value={waCfg.phoneNumber}
@@ -3065,42 +3206,44 @@ export function AdminHomepageEditor({
                   placeholder="201012345678"
                 />
                 <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
-                  Normalized link target:{" "}
-                  <code style={{ color: "#34d399" }}>
-                    https://wa.me/{normalizeWhatsAppNumber(waCfg.phoneNumber) || "(not set)"}
-                  </code>
-                </span>
-              </label>
-
-              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
-                Order Message Opening Line
-                <input
-                  style={{ ...inputStyle, marginTop: "4px" }}
-                  value={waCfg.greetingTemplate}
-                  onChange={(e) => updateWhatsAppOrder({ greetingTemplate: e.target.value })}
-                  placeholder="Hello Noovyx! I would like to place an order:"
-                />
-                <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
-                  Appears at the top of pre-filled customer WhatsApp order messages.
+                  Used for the header/drawer WhatsApp support icon.
                 </span>
               </label>
             </div>
 
-            <div style={{ display: "grid", gap: "10px", marginBottom: "18px" }}>
-              <p className="field-help" style={{ margin: 0 }}>
-                When enabled, clicking <strong>Place Order Request</strong> in Checkout saves the order to your dashboard and automatically opens WhatsApp with the full order details.
-              </p>
-
-              <label style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
+            {/* Send Test Receipt Tool */}
+            <div
+              style={{
+                padding: "14px",
+                borderRadius: "10px",
+                background: "rgba(15, 23, 42, 0.75)",
+                border: "1px solid rgba(0, 229, 255, 0.18)",
+                marginBottom: "16px",
+              }}
+            >
+              <strong style={{ color: "white", fontSize: "0.86rem", display: "block", marginBottom: "8px" }}>
+                Send a Test WhatsApp Receipt
+              </strong>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                 <input
-                  type="checkbox"
-                  checked={waCfg.showProductButton !== false}
-                  onChange={(e) => updateWhatsAppOrder({ showProductButton: e.target.checked })}
+                  style={{ ...inputStyle, flex: "1 1 220px" }}
+                  placeholder="Recipient phone (e.g. 01012345678 or 201012345678)"
+                  value={waTestPhone}
+                  onChange={(e) => setWaTestPhone(e.target.value)}
                 />
-                <span>Also show &quot;Order via WhatsApp&quot; quick button inside Product Details</span>
-              </label>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={isSendingWaTest}
+                  onClick={() => void handleSendWhatsAppTest()}
+                  style={{ padding: "8px 16px", fontSize: "0.82rem" }}
+                >
+                  {isSendingWaTest ? "Sending..." : "Send Test Receipt"}
+                </button>
+              </div>
             </div>
 
+            {/* Live Receipt Preview */}
             <div
               style={{
                 padding: "14px",
@@ -3109,21 +3252,9 @@ export function AdminHomepageEditor({
                 border: "1px solid rgba(52, 211, 153, 0.28)",
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "8px" }}>
-                <strong style={{ color: "#34d399", fontSize: "0.84rem" }}>Live WhatsApp Order Message Preview</strong>
-                <a
-                  href={buildWhatsAppUrl(
-                    waCfg.phoneNumber,
-                    `${waCfg.greetingTemplate || "Hello Noovyx! I would like to place an order:"}\n\nOrder ID: #NX-TEST\nItems:\n1. 1x KZ Castor Pro (Type-C) — EGP 850\n\nSubtotal: EGP 850\nPayment: Cash on Delivery (COD)`,
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ghost-button"
-                  style={{ fontSize: "0.78rem", padding: "5px 12px", color: "#34d399", borderColor: "rgba(52, 211, 153, 0.4)" }}
-                >
-                  Test WhatsApp Link ↗
-                </a>
-              </div>
+              <strong style={{ color: "#34d399", fontSize: "0.84rem", display: "block", marginBottom: "8px" }}>
+                Customer WhatsApp Receipt Preview
+              </strong>
               <pre
                 style={{
                   margin: 0,
@@ -3134,7 +3265,7 @@ export function AdminHomepageEditor({
                   fontFamily: "inherit",
                 }}
               >
-                {`${waCfg.greetingTemplate || "Hello Noovyx! I would like to place an order:"}\n\nOrder ID: #NX-1042\nItems:\n1. 1x KZ Gale (Type-C) — EGP 950\n\nSubtotal: EGP 950\nPayment: Cash on Delivery (COD)\n\nDelivery Details:\n• Name: Ahmed Hassan\n• Phone: 01012345678\n• Address: Cairo - Nasr City\n\nPlease confirm my order and delivery timing.`}
+                {`*${config.header.brandTitle || "NOOVYX"} — Order Receipt*\nOrder ID: *#NX-1042*\n\n${waCfg.greetingTemplate || "Thank you, Ahmed! Your order request has been received."}\n\n*Order Summary:*\n1. 1× KZ Gale (Type-C) — EGP 950\n\nSubtotal: EGP 950\n*Total: EGP 950*\nPayment Method: Cash on Delivery (COD)\n\n*Delivery Details:*\nName: Ahmed Hassan\nAddress: Cairo - Nasr City\n\nOur team will confirm stock and delivery timing with you shortly. Thank you for shopping with Noovyx!`}
               </pre>
             </div>
           </div>

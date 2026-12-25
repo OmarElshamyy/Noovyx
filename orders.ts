@@ -182,6 +182,7 @@ export async function submitOrderInquiryDetailed(
         discountAmount: payload.discountAmount ?? null,
         grandTotal: payload.grandTotal ?? null,
         idempotentReplay: Boolean(payload.idempotentReplay),
+        whatsappReceiptStatus: payload.whatsappReceiptStatus,
         items: payload.items ?? safeOrder.items,
       };
     }

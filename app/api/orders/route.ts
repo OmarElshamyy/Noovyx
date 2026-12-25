@@ -7,6 +7,8 @@ import { getSupabaseAdminClient } from "../../../lib/supabase/admin";
 import { getDataBackendMode, isSupabaseAdminConfigured } from "../../../lib/supabase/env";
 import { getAuthenticatedServerUser } from "../../../lib/supabase/server";
 import { getPublicProducts } from "../../../productService";
+import { loadStorefrontConfig } from "../../../storefrontConfig";
+import { sendWhatsAppOrderReceipt } from "../../../lib/whatsappServer";
 import type { OrderInquiryInput } from "../../../types";
 
 const MAX_TEXT_LENGTHS = {
@@ -290,6 +292,7 @@ export async function POST(req: NextRequest) {
     verifiedItems.push({
       productId: product.id,
       variantId: variant?.id,
+      variantTitle: variant?.title,
       name: cleanText(product.name, 120),
       quantity,
       unitPrice: canonicalUnitPrice,
@@ -367,6 +370,48 @@ export async function POST(req: NextRequest) {
         revalidatePath("/");
       } catch {}
 
+      let whatsappReceiptStatus: "sent" | "not_configured" | "failed" | "disabled" = "disabled";
+      if (!isReplay) {
+        const cmsConfig = await loadStorefrontConfig().catch(() => null);
+        const receiptResult = await sendWhatsAppOrderReceipt(
+          {
+            orderId,
+            orderNumber,
+            customerName,
+            contact,
+            address,
+            notes,
+            subtotal: Number(row.out_subtotal),
+            shippingFee: Number(row.out_shipping_fee),
+            codFee: Number(row.out_cod_fee),
+            discountAmount: Number(row.out_discount_amount),
+            grandTotal: Number(row.out_grand_total),
+            items: verifiedItems,
+          },
+          {
+            enabled: cmsConfig?.whatsappOrder?.enabled !== false,
+            storeName: cmsConfig?.header?.brandTitle || "NOOVYX",
+            greeting: cmsConfig?.whatsappOrder?.greetingTemplate,
+          },
+        );
+        whatsappReceiptStatus = receiptResult.status;
+
+        if (receiptResult.status === "sent" || receiptResult.status === "failed") {
+          try {
+            await supabaseAdmin.from("order_events").insert({
+              order_id: orderId,
+              from_status: "new",
+              to_status: "new",
+              actor_label: "whatsapp-receipt",
+              note:
+                receiptResult.status === "sent"
+                  ? `Automated WhatsApp receipt sent via ${receiptResult.provider}`
+                  : `Automated WhatsApp receipt failed (${receiptResult.provider}): ${receiptResult.error || "Unknown error"}`,
+            });
+          } catch {}
+        }
+      }
+
       logSecurityEvent(
         "ORDER_CREATED",
         {
@@ -377,6 +422,7 @@ export async function POST(req: NextRequest) {
           subtotal: Number(row.out_subtotal),
           grandTotal: Number(row.out_grand_total),
           idempotentReplay: isReplay,
+          whatsappReceiptStatus,
           contactMasked: maskPii(contact),
         },
         "info",
@@ -393,6 +439,7 @@ export async function POST(req: NextRequest) {
           discountAmount: Number(row.out_discount_amount),
           grandTotal: Number(row.out_grand_total),
           idempotentReplay: isReplay,
+          whatsappReceiptStatus,
           items: verifiedItems,
         },
         { status: isReplay ? 200 : 201 },

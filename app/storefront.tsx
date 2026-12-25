@@ -26,13 +26,7 @@ import {
   getCachedStorefrontConfig,
   loadStorefrontConfig,
   type StorefrontConfig,
-  type WhatsAppOrderConfig,
 } from "../storefrontConfig";
-import {
-  buildWhatsAppUrl,
-  formatCheckoutOrderWhatsAppMessage,
-  formatProductWhatsAppMessage,
-} from "../lib/whatsapp";
 
 
 type SubmitState =
@@ -56,6 +50,7 @@ type SubmittedOrder = {
   orderId: string;
   orderNumber?: string;
   guestLookupToken?: string;
+  whatsappReceiptStatus?: "sent" | "not_configured" | "failed" | "disabled";
   items: CartItem[];
   subtotal: number;
   customerName: string;
@@ -242,14 +237,6 @@ export function Storefront({
     () => cart.reduce((total, item) => total + item.quantity, 0),
     [cart],
   );
-
-  const whatsappConfig: WhatsAppOrderConfig = useMemo(() => {
-    const base = cmsConfig.whatsappOrder || DEFAULT_STOREFRONT_CONFIG.whatsappOrder!;
-    return {
-      ...base,
-      phoneNumber: base.phoneNumber?.trim() || cmsConfig.header.whatsappNumber || "",
-    };
-  }, [cmsConfig.header.whatsappNumber, cmsConfig.whatsappOrder]);
 
   useEffect(() => {
     let isMounted = true;
@@ -532,15 +519,6 @@ export function Storefront({
     isSubmittingRef.current = true;
     setSubmitState({ status: "loading", message: "Creating your order request..." });
 
-    const shouldOpenWhatsApp = whatsappConfig.enabled !== false && typeof window !== "undefined";
-    // Open synchronously inside the user submit gesture so mobile/desktop browsers don't block WhatsApp.
-    const waWindow = shouldOpenWhatsApp ? window.open("about:blank", "_blank") : null;
-    if (waWindow) {
-      try {
-        waWindow.opener = null;
-      } catch {}
-    }
-
     const combinedAddress = `${form.city.trim()} - ${form.streetAddress.trim()}`.slice(0, 240);
     const itemsSnapshot = [...cart];
     const subtotalSnapshot = subtotal;
@@ -587,6 +565,7 @@ export function Storefront({
         orderId: displayId,
         orderNumber: result.orderNumber,
         guestLookupToken: result.guestLookupToken,
+        whatsappReceiptStatus: result.whatsappReceiptStatus,
         items: itemsSnapshot,
         subtotal: subtotalSnapshot,
         customerName: customerNameSnapshot,
@@ -602,31 +581,7 @@ export function Storefront({
         status: "success",
         message: "Order request submitted successfully.",
       });
-
-      if (shouldOpenWhatsApp) {
-        const waUrl = buildWhatsAppUrl(
-          whatsappConfig.phoneNumber,
-          formatCheckoutOrderWhatsAppMessage({
-            orderId: displayId,
-            items: itemsSnapshot,
-            subtotal: subtotalSnapshot,
-            customerName: customerNameSnapshot,
-            contact: contactSnapshot,
-            address: combinedAddress,
-            notes: notesSnapshot,
-            greeting: whatsappConfig.greetingTemplate,
-          }),
-        );
-        if (waWindow && !waWindow.closed) {
-          waWindow.location.href = waUrl;
-        } else {
-          window.open(waUrl, "_blank", "noopener,noreferrer");
-        }
-      }
     } catch (error) {
-      if (waWindow && !waWindow.closed) {
-        waWindow.close();
-      }
       setSubmitState({
         status: "error",
         message: error instanceof Error ? error.message : "Could not submit the order. Please try again.",
@@ -937,7 +892,6 @@ export function Storefront({
           formErrors={formErrors}
           form={form}
           submittedOrder={submittedOrder}
-          whatsappConfig={whatsappConfig}
           onClose={handleCloseCheckout}
           onUpdateQuantity={updateQuantity}
           onRemove={removeFromCart}
@@ -950,7 +904,6 @@ export function Storefront({
         {selectedProduct ? (
           <ProductDetailsModal
             initialVariantId={selectedVariantId}
-            whatsappConfig={whatsappConfig}
             onAddToCart={addToCart}
             onClose={() => {
               setSelectedProduct(null);
@@ -1452,13 +1405,11 @@ function ProductGallery({ product, variant }: { product: Product; variant?: Prod
 function ProductDetailsModal({
   product,
   initialVariantId,
-  whatsappConfig,
   onAddToCart,
   onClose,
 }: {
   product: Product;
   initialVariantId?: string;
-  whatsappConfig: WhatsAppOrderConfig;
   onAddToCart: (product: Product, quantity?: number, variant?: ProductVariant) => void;
   onClose: () => void;
 }) {
@@ -1707,31 +1658,6 @@ function ProductDetailsModal({
               >
                 {addLabel}
               </button>
-              {whatsappConfig.enabled !== false &&
-              whatsappConfig.showProductButton !== false &&
-              displayInStock &&
-              displayStockQty > 0 ? (
-                <a
-                  className="whatsapp-order-btn wide"
-                  href={buildWhatsAppUrl(
-                    whatsappConfig.phoneNumber,
-                    formatProductWhatsAppMessage({
-                      product,
-                      variant: activeVariant,
-                      quantity,
-                      unitPrice: displayPrice,
-                      greeting: whatsappConfig.greetingTemplate,
-                    }),
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                  </svg>
-                  <span>Order via WhatsApp</span>
-                </a>
-              ) : null}
               <button className="pdm-continue-link" type="button" onClick={requestClose}>
                 ← Continue shopping
               </button>
@@ -1824,7 +1750,6 @@ function CheckoutExperience({
   formErrors,
   form,
   submittedOrder,
-  whatsappConfig,
   onClose,
   onUpdateQuantity,
   onRemove,
@@ -1840,7 +1765,6 @@ function CheckoutExperience({
   formErrors: FormErrors;
   form: CheckoutForm;
   submittedOrder: SubmittedOrder | null;
-  whatsappConfig: WhatsAppOrderConfig;
   onClose: () => void;
   onUpdateQuantity: (productId: string, quantity: number) => void;
   onRemove: (productId: string) => void;
@@ -1915,7 +1839,6 @@ function CheckoutExperience({
         {submitState.status === "success" && submittedOrder ? (
           <OrderConfirmationView
             order={submittedOrder}
-            whatsappConfig={whatsappConfig}
             copiedOrderId={copiedOrderId}
             onCopyOrderId={handleCopyOrderId}
             onContinueShopping={onResetOrderSuccess}
@@ -2163,9 +2086,7 @@ function CheckoutExperience({
                     )}
                   </button>
                   <p className="checkout-sub-disclaimer">
-                    {whatsappConfig.enabled !== false
-                      ? "Clicking \"Place Order Request\" saves your order and opens WhatsApp with your full order details for confirmation."
-                      : "Clicking \"Place Order Request\" notifies our team to verify stock and reserve your items."}
+                    Clicking &quot;Place Order Request&quot; submits your order and sends a WhatsApp receipt to your phone number.
                   </p>
                 </div>
               </form>
@@ -2334,13 +2255,11 @@ function PricingBreakdown({ subtotal }: { subtotal: number }) {
 
 function OrderConfirmationView({
   order,
-  whatsappConfig,
   copiedOrderId,
   onCopyOrderId,
   onContinueShopping,
 }: {
   order: SubmittedOrder;
-  whatsappConfig: WhatsAppOrderConfig;
   copiedOrderId: boolean;
   onCopyOrderId: (orderId: string) => void;
   onContinueShopping: () => void;
@@ -2349,11 +2268,30 @@ function OrderConfirmationView({
     <section className="order-confirmation-screen" aria-label="Order Confirmation">
       <div className="confirmation-badge-row">
         <div className="celebrate-icon-box">✓</div>
-        <p className="confirmation-tag">Order Confirmed · Request Recorded</p>
+        <p className="confirmation-tag">Order Confirmed · Receipt Issued</p>
         <h2>Order Request Received</h2>
         <p className="confirmation-lead">
           Thank you, <strong>{order.customerName}</strong>! Your order request has been logged and our team will contact you shortly.
         </p>
+        {order.whatsappReceiptStatus === "sent" ? (
+          <p
+            style={{
+              marginTop: "10px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "7px 14px",
+              borderRadius: "999px",
+              background: "rgba(37, 211, 102, 0.14)",
+              border: "1px solid rgba(37, 211, 102, 0.45)",
+              color: "#86efac",
+              fontSize: "0.84rem",
+              fontWeight: 600,
+            }}
+          >
+            ✓ Order receipt sent to your WhatsApp ({order.contact})
+          </p>
+        ) : null}
       </div>
 
       {/* Request ID Display */}
@@ -2457,31 +2395,6 @@ function OrderConfirmationView({
 
       {/* Action Buttons */}
       <div className="confirmation-actions">
-        {whatsappConfig.enabled !== false ? (
-          <a
-            className="whatsapp-order-btn whatsapp-confirm-btn"
-            href={buildWhatsAppUrl(
-              whatsappConfig.phoneNumber,
-              formatCheckoutOrderWhatsAppMessage({
-                orderId: order.orderId,
-                items: order.items,
-                subtotal: order.subtotal,
-                customerName: order.customerName,
-                contact: order.contact,
-                address: order.address,
-                notes: order.notes,
-                greeting: whatsappConfig.greetingTemplate,
-              }),
-            )}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-            </svg>
-            <span>Send Full Order Details on WhatsApp →</span>
-          </a>
-        ) : null}
         <button
           className="primary-button continue-shopping-btn"
           type="button"
