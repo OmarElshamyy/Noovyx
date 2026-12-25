@@ -45,6 +45,7 @@ import {
   type StorefrontConfig,
 } from "../../storefrontConfig";
 import { AdminHomepageEditor } from "../components/AdminHomepageEditor";
+import { buildWhatsAppUrl, formatAdminOrderWhatsAppMessage } from "../../lib/whatsapp";
 
 type AdminTab = "homepage" | "catalog" | "quick-add" | "bulk" | "orders";
 
@@ -563,6 +564,12 @@ export default function AdminPage() {
       cmsConfig.reviews.items.length !== nextConfig.reviews.items.length ||
       cmsConfig.trust.items.length !== nextConfig.trust.items.length ||
       cmsConfig.blog.articles.length !== nextConfig.blog.articles.length ||
+      (cmsConfig.faq?.enabled !== false) !== (nextConfig.faq?.enabled !== false) ||
+      (cmsConfig.faq?.items?.length || 0) !== (nextConfig.faq?.items?.length || 0) ||
+      (cmsConfig.whatsappOrder?.enabled !== false) !== (nextConfig.whatsappOrder?.enabled !== false) ||
+      (cmsConfig.whatsappOrder?.showProductButton !== false) !== (nextConfig.whatsappOrder?.showProductButton !== false) ||
+      (cmsConfig.whatsappOrder?.showCheckoutButton !== false) !== (nextConfig.whatsappOrder?.showCheckoutButton !== false) ||
+      Boolean(cmsConfig.whatsappOrder?.autoOpenAfterOrder) !== Boolean(nextConfig.whatsappOrder?.autoOpenAfterOrder) ||
       cmsConfig.supportStrip.items.length !== nextConfig.supportStrip.items.length;
 
     setCmsConfig(nextConfig);
@@ -3277,14 +3284,26 @@ export default function AdminPage() {
                         : "Recent"}
                     </td>
                     <td data-label="Actions">
-                      <button
-                        className="text-button"
-                        type="button"
-                        disabled={order.status === "cancelled"}
-                        onClick={() => handleCancelOrder(order.id)}
-                      >
-                        {order.status === "cancelled" ? "Cancelled" : "Cancel Order"}
-                      </button>
+                      <div className="table-actions-cell">
+                        <a
+                          className="table-clone-btn"
+                          href={buildWhatsAppUrl(order.contact, formatAdminOrderWhatsAppMessage(order))}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#34d399", borderColor: "rgba(52, 211, 153, 0.4)", textDecoration: "none" }}
+                          title={`Send order details to ${order.customerName} on WhatsApp`}
+                        >
+                          WhatsApp
+                        </a>
+                        <button
+                          className="text-button"
+                          type="button"
+                          disabled={order.status === "cancelled"}
+                          onClick={() => handleCancelOrder(order.id)}
+                        >
+                          {order.status === "cancelled" ? "Cancelled" : "Cancel Order"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

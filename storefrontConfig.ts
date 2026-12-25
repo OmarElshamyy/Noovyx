@@ -58,6 +58,21 @@ export interface BlogArticleConfig {
   readMoreText: string;
 }
 
+export interface FaqItemConfig {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface WhatsAppOrderConfig {
+  enabled: boolean;
+  phoneNumber: string;
+  showProductButton: boolean;
+  showCheckoutButton: boolean;
+  autoOpenAfterOrder: boolean;
+  greetingTemplate: string;
+}
+
 export interface SupportStripItemConfig {
   id: string;
   num: string;
@@ -164,6 +179,14 @@ export interface StorefrontConfig {
     subtitle: string;
     articles: BlogArticleConfig[];
   };
+  faq?: {
+    enabled: boolean;
+    kicker: string;
+    title: string;
+    subtitle: string;
+    items: FaqItemConfig[];
+  };
+  whatsappOrder?: WhatsAppOrderConfig;
   supportStrip: {
     enabled: boolean;
     items: SupportStripItemConfig[];
@@ -498,6 +521,47 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
       },
     ],
   },
+  faq: {
+    enabled: true,
+    kicker: "Answers & ordering guide",
+    title: "Frequently asked questions",
+    subtitle:
+      "Ordering authentic In-Ear Monitors (IEMs), Type-C DACs, and upgrade cables in Egypt with Cash on Delivery.",
+    items: [
+      {
+        id: "faq-cod",
+        question: "Does Noovyx offer Cash on Delivery (COD) across Egypt?",
+        answer:
+          "Yes. Noovyx delivers to all Egyptian governorates (including Cairo, Giza, Alexandria, Mansoura, Tanta, Zagazig, and Upper Egypt) with Cash on Delivery (COD). No online credit card is required.",
+      },
+      {
+        id: "faq-shipping",
+        question: "How fast is shipping within Egypt?",
+        answer:
+          "Orders are confirmed via phone or WhatsApp and typically delivered within 24 to 72 hours across Cairo, Giza, Alexandria, and Delta governorates.",
+      },
+      {
+        id: "faq-authentic",
+        question: "Are all KZ and Hi-Fi In-Ear Monitors on Noovyx 100% authentic?",
+        answer:
+          "Yes. Every IEM, upgrade cable, Bluetooth adapter, and Type-C DAC sold on Noovyx (noovyx.com) is sourced directly, factory-sealed, and quality-checked for driver channel balance before dispatch.",
+      },
+      {
+        id: "faq-gaming",
+        question: "Which IEMs are best for competitive gaming and studio music monitoring?",
+        answer:
+          "For competitive gaming (Valorant, CS2, Call of Duty), dual-driver and hybrid models like the KZ Castor Bass Edition, KZ ZSN Pro X, and KZ ZS10 Pro 2 provide pinpoint 3D footstep imaging and zero-latency wired response.",
+      },
+    ],
+  },
+  whatsappOrder: {
+    enabled: true,
+    phoneNumber: "201000000000",
+    showProductButton: true,
+    showCheckoutButton: true,
+    autoOpenAfterOrder: false,
+    greetingTemplate: "Hello Noovyx! I would like to place an order:",
+  },
   finalCta: {
     enabled: true,
     kicker: "Ready to order",
@@ -743,6 +807,44 @@ export function mergeStorefrontConfig(raw: Record<string, unknown> | null | unde
         ...art,
         image: sanitizeImageSrc(art.image, "/blog/blog-guitarists.png"),
       })),
+    },
+    faq: {
+      enabled: r.faq?.enabled !== false,
+      kicker:
+        typeof r.faq?.kicker === "string" && r.faq.kicker.trim()
+          ? r.faq.kicker.slice(0, 100)
+          : DEFAULT_STOREFRONT_CONFIG.faq!.kicker,
+      title:
+        typeof r.faq?.title === "string" && r.faq.title.trim()
+          ? r.faq.title.slice(0, 140)
+          : DEFAULT_STOREFRONT_CONFIG.faq!.title,
+      subtitle:
+        typeof r.faq?.subtitle === "string" && r.faq.subtitle.trim()
+          ? r.faq.subtitle.slice(0, 320)
+          : DEFAULT_STOREFRONT_CONFIG.faq!.subtitle,
+      items: Array.isArray(r.faq?.items)
+        ? r.faq.items.slice(0, 30).map((item, idx) => ({
+            id: String(item?.id || `faq-${idx + 1}`).slice(0, 60),
+            question: String(item?.question || "").slice(0, 260),
+            answer: String(item?.answer || "").slice(0, 1200),
+          }))
+        : DEFAULT_STOREFRONT_CONFIG.faq!.items,
+    },
+    whatsappOrder: {
+      enabled: r.whatsappOrder?.enabled !== false,
+      phoneNumber:
+        typeof r.whatsappOrder?.phoneNumber === "string" && r.whatsappOrder.phoneNumber.trim()
+          ? r.whatsappOrder.phoneNumber.trim().slice(0, 32)
+          : typeof r.header?.whatsappNumber === "string" && r.header.whatsappNumber.trim()
+            ? r.header.whatsappNumber.trim().slice(0, 32)
+            : DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.phoneNumber,
+      showProductButton: r.whatsappOrder?.showProductButton !== false,
+      showCheckoutButton: r.whatsappOrder?.showCheckoutButton !== false,
+      autoOpenAfterOrder: Boolean(r.whatsappOrder?.autoOpenAfterOrder),
+      greetingTemplate:
+        typeof r.whatsappOrder?.greetingTemplate === "string" && r.whatsappOrder.greetingTemplate.trim()
+          ? r.whatsappOrder.greetingTemplate.slice(0, 240)
+          : DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.greetingTemplate,
     },
     supportStrip: {
       ...DEFAULT_STOREFRONT_CONFIG.supportStrip,

@@ -5,6 +5,7 @@ import { getPublicProducts } from "../productService";
 import {
   DEFAULT_STOREFRONT_CONFIG,
   loadStorefrontConfig,
+  type FaqItemConfig,
   type ReviewItemConfig,
 } from "../storefrontConfig";
 import type { Product } from "../types";
@@ -84,7 +85,11 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-function buildStructuredData(liveProducts: Product[], visibleReviews: ReviewItemConfig[]) {
+function buildStructuredData(
+  liveProducts: Product[],
+  visibleReviews: ReviewItemConfig[],
+  visibleFaqs: FaqItemConfig[],
+) {
   const baseUrl = "https://noovyx.com";
   const activeProducts =
     liveProducts.filter((p) => p.isActive !== false).length > 0
@@ -209,48 +214,30 @@ function buildStructuredData(liveProducts: Product[], visibleReviews: ReviewItem
     }),
   };
 
-  const faqSchema = {
-    "@type": "FAQPage",
-    "@id": `${baseUrl}/#faq`,
-    mainEntity: [
-      {
-        "@type": "Question",
-        name: "Does Noovyx offer Cash on Delivery (COD) across Egypt?",
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: "Yes. Noovyx delivers to all Egyptian governorates (including Cairo, Giza, Alexandria, Mansoura, Tanta, Zagazig, and Upper Egypt) with Cash on Delivery (COD). No online credit card is required.",
-        },
-      },
-      {
-        "@type": "Question",
-        name: "How fast is shipping within Egypt?",
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: "Orders are confirmed via phone or WhatsApp and typically delivered within 24 to 72 hours across Cairo, Giza, Alexandria, and Delta governorates.",
-        },
-      },
-      {
-        "@type": "Question",
-        name: "Are all KZ and Hi-Fi In-Ear Monitors on Noovyx 100% authentic?",
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: "Yes. Every IEM, upgrade cable, Bluetooth adapter, and Type-C DAC sold on Noovyx (noovyx.com) is sourced directly, factory-sealed, and quality-checked for driver channel balance before dispatch.",
-        },
-      },
-      {
-        "@type": "Question",
-        name: "Which IEMs are best for competitive gaming and studio music monitoring?",
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: "For competitive gaming (Valorant, CS2, Call of Duty), dual-driver and hybrid models like the KZ Castor Pro 2, KZ AS16 Pro X, KZ Duonic Bass Edition, and KZ Gale Type-C provide pinpoint 3D footstep imaging and zero-latency wired response.",
-        },
-      },
-    ],
-  };
+  const faqSchema =
+    visibleFaqs.length > 0
+      ? {
+          "@type": "FAQPage",
+          "@id": `${baseUrl}/#faq`,
+          mainEntity: visibleFaqs.map((item) => ({
+            "@type": "Question",
+            name: item.question,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: item.answer,
+            },
+          })),
+        }
+      : null;
 
   return {
     "@context": "https://schema.org",
-    "@graph": [onlineStoreSchema, websiteSchema, itemListSchema, faqSchema],
+    "@graph": [
+      onlineStoreSchema,
+      websiteSchema,
+      itemListSchema,
+      ...(faqSchema ? [faqSchema] : []),
+    ],
   };
 }
 
@@ -263,7 +250,13 @@ export default async function Home() {
     initialCmsConfig.reviews?.enabled !== false
       ? initialCmsConfig.reviews?.items || DEFAULT_STOREFRONT_CONFIG.reviews.items
       : [];
-  const jsonLd = buildStructuredData(activeProducts, visibleReviews);
+  const visibleFaqs =
+    initialCmsConfig.faq?.enabled !== false
+      ? (initialCmsConfig.faq?.items || DEFAULT_STOREFRONT_CONFIG.faq!.items).filter(
+          (item) => item.question.trim().length > 0 && item.answer.trim().length > 0,
+        )
+      : [];
+  const jsonLd = buildStructuredData(activeProducts, visibleReviews, visibleFaqs);
 
   return (
     <>

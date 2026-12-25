@@ -12,9 +12,11 @@ import {
   type ReviewItemConfig,
   type TrustItemConfig,
   type BlogArticleConfig,
+  type FaqItemConfig,
   type SupportStripItemConfig,
   type CatalogCategoryItemConfig,
 } from "../../storefrontConfig";
+import { buildWhatsAppUrl, normalizeWhatsAppNumber } from "../../lib/whatsapp";
 import type { MenuTab } from "./SiteHeader";
 
 type CmsSubTab =
@@ -25,6 +27,8 @@ type CmsSubTab =
   | "sound-finder"
   | "reviews"
   | "trust-blog"
+  | "faq"
+  | "whatsapp"
   | "footer";
 
 interface AdminHomepageEditorProps {
@@ -98,6 +102,41 @@ export function AdminHomepageEditor({
   const [newDrawerLabel, setNewDrawerLabel] = useState("");
   const [newDrawerTab, setNewDrawerTab] = useState<MenuTab>("iems");
   const [newDrawerImage, setNewDrawerImage] = useState("/products/kz-castor-bass.png");
+
+  const faqCfg = config.faq || DEFAULT_STOREFRONT_CONFIG.faq!;
+  const waCfg = config.whatsappOrder || {
+    ...DEFAULT_STOREFRONT_CONFIG.whatsappOrder!,
+    phoneNumber: config.header.whatsappNumber || DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.phoneNumber,
+  };
+
+  function updateFaq(patch: Partial<NonNullable<StorefrontConfig["faq"]>>) {
+    onChange({
+      ...config,
+      faq: {
+        ...faqCfg,
+        ...patch,
+      },
+    });
+  }
+
+  function updateWhatsAppOrder(patch: Partial<NonNullable<StorefrontConfig["whatsappOrder"]>>) {
+    const nextWa = {
+      ...waCfg,
+      ...patch,
+    };
+    onChange({
+      ...config,
+      whatsappOrder: nextWa,
+      ...(patch.phoneNumber !== undefined
+        ? {
+            header: {
+              ...config.header,
+              whatsappNumber: patch.phoneNumber,
+            },
+          }
+        : {}),
+    });
+  }
 
   // Helper to update a top-level section of StorefrontConfig
   function updateSection<K extends keyof StorefrontConfig>(
@@ -372,6 +411,8 @@ export function AdminHomepageEditor({
             { id: "sound-finder", label: "Sound Finder" },
             { id: "reviews", label: "Reviews" },
             { id: "trust-blog", label: "Trust & Guides" },
+            { id: "faq", label: "FAQ" },
+            { id: "whatsapp", label: "WhatsApp Orders" },
             { id: "footer", label: "CTA & Footer" },
           ] as { id: CmsSubTab; label: string }[]
         ).map((tab) => {
@@ -468,6 +509,20 @@ export function AdminHomepageEditor({
                   enabled: config.blog.enabled,
                   onToggle: (v: boolean) => updateSection("blog", { enabled: v }),
                   editTab: "trust-blog" as CmsSubTab,
+                },
+                {
+                  label: "Frequently Asked Questions (FAQ)",
+                  desc: `${faqCfg.items.length} Q&A items (synced to SEO schema)`,
+                  enabled: faqCfg.enabled !== false,
+                  onToggle: (v: boolean) => updateFaq({ enabled: v }),
+                  editTab: "faq" as CmsSubTab,
+                },
+                {
+                  label: "WhatsApp Ordering & Order Details",
+                  desc: `Number: ${waCfg.phoneNumber || config.header.whatsappNumber || "Not set"}`,
+                  enabled: waCfg.enabled !== false,
+                  onToggle: (v: boolean) => updateWhatsAppOrder({ enabled: v }),
+                  editTab: "whatsapp" as CmsSubTab,
                 },
                 {
                   label: "01-02-03 Support Strip",
@@ -1187,11 +1242,11 @@ export function AdminHomepageEditor({
               </label>
 
               <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
-                WhatsApp Support Number (with country code)
+                WhatsApp Support &amp; Order Number (with country code)
                 <input
                   style={{ ...inputStyle, marginTop: "4px" }}
                   value={config.header.whatsappNumber}
-                  onChange={(e) => updateSection("header", { whatsappNumber: e.target.value })}
+                  onChange={(e) => updateWhatsAppOrder({ phoneNumber: e.target.value })}
                   placeholder="201000000000"
                 />
               </label>
@@ -2795,7 +2850,313 @@ export function AdminHomepageEditor({
       )}
 
       {/* =====================================================================
-          SUB-TAB 8: SUPPORT STRIP, FINAL CTA & FOOTER
+          SUB-TAB 8: FREQUENTLY ASKED QUESTIONS (FAQ)
+         ===================================================================== */}
+      {subTab === "faq" && (
+        <div>
+          <div style={cardStyle}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "14px" }}>
+              <div>
+                <h3 style={{ margin: 0, color: "var(--cyan)", fontSize: "1.08rem" }}>
+                  ❓ Frequently Asked Questions (FAQ) Manager
+                </h3>
+                <p className="field-help" style={{ margin: "4px 0 0" }}>
+                  Add, edit, reorder, or delete FAQ items. Changes update both the live storefront FAQ section and Google FAQPage structured data automatically.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: "8px", color: "white", fontWeight: 700, margin: 0, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={faqCfg.enabled !== false}
+                    onChange={(e) => updateFaq({ enabled: e.target.checked })}
+                  />
+                  <span>Show FAQ Section</span>
+                </label>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  style={{ fontSize: "0.78rem", padding: "6px 10px" }}
+                  onClick={() => updateFaq(DEFAULT_STOREFRONT_CONFIG.faq!)}
+                >
+                  ↺ Reset Defaults
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  style={{ fontSize: "0.8rem", padding: "7px 14px" }}
+                  onClick={() => {
+                    const newItem: FaqItemConfig = {
+                      id: `faq-${Date.now()}`,
+                      question: "New Question?",
+                      answer: "Write a clear, helpful answer for your customers here.",
+                    };
+                    updateFaq({ items: [...faqCfg.items, newItem] });
+                  }}
+                >
+                  + Add Question
+                </button>
+              </div>
+            </div>
+
+            <div className="cms-grid-2" style={{ marginBottom: "12px" }}>
+              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+                Section Kicker
+                <input
+                  style={{ ...inputStyle, marginTop: "4px" }}
+                  value={faqCfg.kicker}
+                  onChange={(e) => updateFaq({ kicker: e.target.value })}
+                  placeholder="Answers & ordering guide"
+                />
+              </label>
+              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+                Section Heading
+                <input
+                  style={{ ...inputStyle, marginTop: "4px" }}
+                  value={faqCfg.title}
+                  onChange={(e) => updateFaq({ title: e.target.value })}
+                  placeholder="Frequently asked questions"
+                />
+              </label>
+            </div>
+
+            <label style={{ fontSize: "0.84rem", color: "#cbd5e1", display: "block", marginBottom: "18px" }}>
+              Section Subtitle
+              <input
+                style={{ ...inputStyle, marginTop: "4px" }}
+                value={faqCfg.subtitle}
+                onChange={(e) => updateFaq({ subtitle: e.target.value })}
+                placeholder="Ordering authentic audio gear in Egypt with Cash on Delivery."
+              />
+            </label>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              {faqCfg.items.length === 0 ? (
+                <p className="field-help" style={{ margin: 0 }}>
+                  No FAQ questions yet. Click &quot;+ Add Question&quot; to add one.
+                </p>
+              ) : (
+                faqCfg.items.map((item, idx) => (
+                  <div
+                    key={item.id || idx}
+                    style={{
+                      padding: "14px",
+                      background: "rgba(15, 23, 42, 0.72)",
+                      borderRadius: "10px",
+                      border: "1px solid rgba(0, 229, 255, 0.16)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <span style={{ color: "var(--cyan)", fontSize: "0.82rem", fontWeight: 700 }}>
+                        FAQ #{idx + 1}
+                      </span>
+                      <div style={{ display: "flex", gap: "6px" }}>
+                        <button
+                          type="button"
+                          className="copy-mini-btn"
+                          disabled={idx === 0}
+                          title="Move up"
+                          onClick={() => {
+                            const next = [...faqCfg.items];
+                            [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                            updateFaq({ items: next });
+                          }}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="copy-mini-btn"
+                          disabled={idx === faqCfg.items.length - 1}
+                          title="Move down"
+                          onClick={() => {
+                            const next = [...faqCfg.items];
+                            [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                            updateFaq({ items: next });
+                          }}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          className="copy-mini-btn"
+                          style={{ color: "#f87171" }}
+                          onClick={() => {
+                            const next = faqCfg.items.filter((_, i) => i !== idx);
+                            updateFaq({ items: next });
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+
+                    <label style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
+                      Question
+                      <input
+                        style={{ ...inputStyle, marginTop: "4px", fontWeight: 700 }}
+                        value={item.question}
+                        placeholder="Enter customer question..."
+                        onChange={(e) => {
+                          const next = [...faqCfg.items];
+                          next[idx] = { ...item, question: e.target.value };
+                          updateFaq({ items: next });
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
+                      Answer
+                      <textarea
+                        rows={3}
+                        style={{ ...inputStyle, marginTop: "4px" }}
+                        value={item.answer}
+                        placeholder="Enter answer..."
+                        onChange={(e) => {
+                          const next = [...faqCfg.items];
+                          next[idx] = { ...item, answer: e.target.value };
+                          updateFaq({ items: next });
+                        }}
+                      />
+                    </label>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 9: WHATSAPP ORDERING & ORDER DETAILS INTEGRATION
+         ===================================================================== */}
+      {subTab === "whatsapp" && (
+        <div>
+          <div style={cardStyle}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "14px" }}>
+              <div>
+                <h3 style={{ margin: 0, color: "#34d399", fontSize: "1.08rem" }}>
+                  💬 WhatsApp Ordering &amp; Order Details Integration
+                </h3>
+                <p className="field-help" style={{ margin: "4px 0 0" }}>
+                  Let customers order products directly on WhatsApp and send complete formatted order details (items, versions, prices, address, and Order ID) straight to your WhatsApp number.
+                </p>
+              </div>
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", color: "white", fontWeight: 700, margin: 0, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={waCfg.enabled !== false}
+                  onChange={(e) => updateWhatsAppOrder({ enabled: e.target.checked })}
+                />
+                <span>Enable WhatsApp Ordering</span>
+              </label>
+            </div>
+
+            <div className="cms-grid-2" style={{ marginBottom: "16px" }}>
+              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+                Store WhatsApp Number (Egypt format e.g. 01012345678 or 201012345678)
+                <input
+                  style={{ ...inputStyle, marginTop: "4px" }}
+                  value={waCfg.phoneNumber}
+                  onChange={(e) => updateWhatsAppOrder({ phoneNumber: e.target.value })}
+                  placeholder="201012345678"
+                />
+                <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
+                  Normalized link target:{" "}
+                  <code style={{ color: "#34d399" }}>
+                    https://wa.me/{normalizeWhatsAppNumber(waCfg.phoneNumber) || "(not set)"}
+                  </code>
+                </span>
+              </label>
+
+              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+                Order Message Opening Line
+                <input
+                  style={{ ...inputStyle, marginTop: "4px" }}
+                  value={waCfg.greetingTemplate}
+                  onChange={(e) => updateWhatsAppOrder({ greetingTemplate: e.target.value })}
+                  placeholder="Hello Noovyx! I would like to place an order:"
+                />
+                <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
+                  Appears at the top of pre-filled customer WhatsApp order messages.
+                </span>
+              </label>
+            </div>
+
+            <div style={{ display: "grid", gap: "10px", marginBottom: "18px" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={waCfg.showProductButton !== false}
+                  onChange={(e) => updateWhatsAppOrder({ showProductButton: e.target.checked })}
+                />
+                <span>Show &quot;Order via WhatsApp&quot; button inside Product Details modal</span>
+              </label>
+
+              <label style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={waCfg.showCheckoutButton !== false}
+                  onChange={(e) => updateWhatsAppOrder({ showCheckoutButton: e.target.checked })}
+                />
+                <span>Show &quot;Order &amp; Send Details on WhatsApp&quot; button in Checkout Drawer</span>
+              </label>
+
+              <label style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(waCfg.autoOpenAfterOrder)}
+                  onChange={(e) => updateWhatsAppOrder({ autoOpenAfterOrder: e.target.checked })}
+                />
+                <span>Automatically open WhatsApp with full order details right after submitting a Checkout order</span>
+              </label>
+            </div>
+
+            <div
+              style={{
+                padding: "14px",
+                borderRadius: "10px",
+                background: "rgba(5, 7, 13, 0.85)",
+                border: "1px solid rgba(52, 211, 153, 0.28)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "8px" }}>
+                <strong style={{ color: "#34d399", fontSize: "0.84rem" }}>Live WhatsApp Order Message Preview</strong>
+                <a
+                  href={buildWhatsAppUrl(
+                    waCfg.phoneNumber,
+                    `${waCfg.greetingTemplate || "Hello Noovyx! I would like to place an order:"}\n\nOrder ID: #NX-TEST\nItems:\n1. 1x KZ Castor Pro (Type-C) — EGP 850\n\nSubtotal: EGP 850\nPayment: Cash on Delivery (COD)`,
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ghost-button"
+                  style={{ fontSize: "0.78rem", padding: "5px 12px", color: "#34d399", borderColor: "rgba(52, 211, 153, 0.4)" }}
+                >
+                  Test WhatsApp Link ↗
+                </a>
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  whiteSpace: "pre-wrap",
+                  fontSize: "0.8rem",
+                  lineHeight: 1.55,
+                  color: "#cbd5e1",
+                  fontFamily: "inherit",
+                }}
+              >
+                {`${waCfg.greetingTemplate || "Hello Noovyx! I would like to place an order:"}\n\nOrder ID: #NX-1042\nItems:\n1. 1x KZ Gale (Type-C) — EGP 950\n\nSubtotal: EGP 950\nPayment: Cash on Delivery (COD)\n\nDelivery Details:\n• Name: Ahmed Hassan\n• Phone: 01012345678\n• Address: Cairo - Nasr City\n\nPlease confirm my order and delivery timing.`}
+              </pre>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 10: SUPPORT STRIP, FINAL CTA & FOOTER
          ===================================================================== */}
       {subTab === "footer" && (
         <div>
