@@ -3087,31 +3087,17 @@ export function AdminHomepageEditor({
             </div>
 
             <div style={{ display: "grid", gap: "10px", marginBottom: "18px" }}>
+              <p className="field-help" style={{ margin: 0 }}>
+                When enabled, clicking <strong>Place Order Request</strong> in Checkout saves the order to your dashboard and automatically opens WhatsApp with the full order details.
+              </p>
+
               <label style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
                 <input
                   type="checkbox"
                   checked={waCfg.showProductButton !== false}
                   onChange={(e) => updateWhatsAppOrder({ showProductButton: e.target.checked })}
                 />
-                <span>Show &quot;Order via WhatsApp&quot; button inside Product Details modal</span>
-              </label>
-
-              <label style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={waCfg.showCheckoutButton !== false}
-                  onChange={(e) => updateWhatsAppOrder({ showCheckoutButton: e.target.checked })}
-                />
-                <span>Show &quot;Order &amp; Send Details on WhatsApp&quot; button in Checkout Drawer</span>
-              </label>
-
-              <label style={{ display: "flex", alignItems: "center", gap: "10px", color: "#e2e8f0", fontSize: "0.88rem", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(waCfg.autoOpenAfterOrder)}
-                  onChange={(e) => updateWhatsAppOrder({ autoOpenAfterOrder: e.target.checked })}
-                />
-                <span>Automatically open WhatsApp with full order details right after submitting a Checkout order</span>
+                <span>Also show &quot;Order via WhatsApp&quot; quick button inside Product Details</span>
               </label>
             </div>
 

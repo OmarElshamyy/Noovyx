@@ -506,7 +506,9 @@ export function Storefront({
     );
   }
 
-  async function submitCheckoutOrder(openWhatsAppAfter = false) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
     if (isSubmittingRef.current || submitState.status === "loading") {
       return;
     }
@@ -529,6 +531,15 @@ export function Storefront({
 
     isSubmittingRef.current = true;
     setSubmitState({ status: "loading", message: "Creating your order request..." });
+
+    const shouldOpenWhatsApp = whatsappConfig.enabled !== false && typeof window !== "undefined";
+    // Open synchronously inside the user submit gesture so mobile/desktop browsers don't block WhatsApp.
+    const waWindow = shouldOpenWhatsApp ? window.open("about:blank", "_blank") : null;
+    if (waWindow) {
+      try {
+        waWindow.opener = null;
+      } catch {}
+    }
 
     const combinedAddress = `${form.city.trim()} - ${form.streetAddress.trim()}`.slice(0, 240);
     const itemsSnapshot = [...cart];
@@ -592,11 +603,7 @@ export function Storefront({
         message: "Order request submitted successfully.",
       });
 
-      if (
-        (openWhatsAppAfter || whatsappConfig.autoOpenAfterOrder) &&
-        whatsappConfig.enabled !== false &&
-        typeof window !== "undefined"
-      ) {
+      if (shouldOpenWhatsApp) {
         const waUrl = buildWhatsAppUrl(
           whatsappConfig.phoneNumber,
           formatCheckoutOrderWhatsAppMessage({
@@ -610,9 +617,16 @@ export function Storefront({
             greeting: whatsappConfig.greetingTemplate,
           }),
         );
-        window.open(waUrl, "_blank", "noopener,noreferrer");
+        if (waWindow && !waWindow.closed) {
+          waWindow.location.href = waUrl;
+        } else {
+          window.open(waUrl, "_blank", "noopener,noreferrer");
+        }
       }
     } catch (error) {
+      if (waWindow && !waWindow.closed) {
+        waWindow.close();
+      }
       setSubmitState({
         status: "error",
         message: error instanceof Error ? error.message : "Could not submit the order. Please try again.",
@@ -620,35 +634,6 @@ export function Storefront({
     } finally {
       isSubmittingRef.current = false;
     }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    await submitCheckoutOrder(false);
-  }
-
-  async function handleOrderViaWhatsApp() {
-    if (cart.length === 0 || submitState.status === "loading") return;
-    const hasStartedForm = Boolean(
-      form.customerName.trim() ||
-        form.contact.trim() ||
-        form.city.trim() ||
-        form.streetAddress.trim(),
-    );
-    if (hasStartedForm) {
-      await submitCheckoutOrder(true);
-      return;
-    }
-    const waUrl = buildWhatsAppUrl(
-      whatsappConfig.phoneNumber,
-      formatCheckoutOrderWhatsAppMessage({
-        items: cart,
-        subtotal,
-        notes: form.notes.trim() || undefined,
-        greeting: whatsappConfig.greetingTemplate,
-      }),
-    );
-    window.open(waUrl, "_blank", "noopener,noreferrer");
   }
 
   function handleCloseCheckout() {
@@ -957,7 +942,6 @@ export function Storefront({
           onUpdateQuantity={updateQuantity}
           onRemove={removeFromCart}
           onSubmit={handleSubmit}
-          onOrderViaWhatsApp={handleOrderViaWhatsApp}
           onFormFieldChange={updateFormField}
           onResetOrderSuccess={handleResetOrderSuccess}
         />
@@ -1845,7 +1829,6 @@ function CheckoutExperience({
   onUpdateQuantity,
   onRemove,
   onSubmit,
-  onOrderViaWhatsApp,
   onFormFieldChange,
   onResetOrderSuccess,
 }: {
@@ -1862,7 +1845,6 @@ function CheckoutExperience({
   onUpdateQuantity: (productId: string, quantity: number) => void;
   onRemove: (productId: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onOrderViaWhatsApp: () => void;
   onFormFieldChange: (field: keyof CheckoutForm, value: string) => void;
   onResetOrderSuccess: () => void;
 }) {
@@ -2180,21 +2162,10 @@ function CheckoutExperience({
                       "Place Order Request"
                     )}
                   </button>
-                  {whatsappConfig.enabled !== false && whatsappConfig.showCheckoutButton !== false ? (
-                    <button
-                      className="whatsapp-order-btn checkout-whatsapp-btn"
-                      disabled={submitState.status === "loading" || cart.length === 0}
-                      type="button"
-                      onClick={onOrderViaWhatsApp}
-                    >
-                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                      </svg>
-                      <span>Order &amp; Send Details on WhatsApp</span>
-                    </button>
-                  ) : null}
                   <p className="checkout-sub-disclaimer">
-                    Place your order directly or send your complete order details via WhatsApp for instant confirmation.
+                    {whatsappConfig.enabled !== false
+                      ? "Clicking \"Place Order Request\" saves your order and opens WhatsApp with your full order details for confirmation."
+                      : "Clicking \"Place Order Request\" notifies our team to verify stock and reserve your items."}
                   </p>
                 </div>
               </form>

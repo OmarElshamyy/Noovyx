@@ -558,8 +558,8 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
     enabled: true,
     phoneNumber: "201000000000",
     showProductButton: true,
-    showCheckoutButton: true,
-    autoOpenAfterOrder: false,
+    showCheckoutButton: false,
+    autoOpenAfterOrder: true,
     greetingTemplate: "Hello Noovyx! I would like to place an order:",
   },
   finalCta: {
@@ -839,8 +839,8 @@ export function mergeStorefrontConfig(raw: Record<string, unknown> | null | unde
             ? r.header.whatsappNumber.trim().slice(0, 32)
             : DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.phoneNumber,
       showProductButton: r.whatsappOrder?.showProductButton !== false,
-      showCheckoutButton: r.whatsappOrder?.showCheckoutButton !== false,
-      autoOpenAfterOrder: Boolean(r.whatsappOrder?.autoOpenAfterOrder),
+      showCheckoutButton: false,
+      autoOpenAfterOrder: true,
       greetingTemplate:
         typeof r.whatsappOrder?.greetingTemplate === "string" && r.whatsappOrder.greetingTemplate.trim()
           ? r.whatsappOrder.greetingTemplate.slice(0, 240)
