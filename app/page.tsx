@@ -89,12 +89,15 @@ function buildStructuredData(
   liveProducts: Product[],
   visibleReviews: ReviewItemConfig[],
   visibleFaqs: FaqItemConfig[],
+  whatsappPhone?: string,
 ) {
   const baseUrl = "https://noovyx.com";
   const activeProducts =
     liveProducts.filter((p) => p.isActive !== false).length > 0
       ? liveProducts.filter((p) => p.isActive !== false)
       : defaultProducts;
+  const cleanDigits = (whatsappPhone || "").replace(/\D/g, "");
+  const contactPhone = cleanDigits ? `+${cleanDigits}` : undefined;
 
   const onlineStoreSchema = {
     "@type": ["OnlineStore", "Organization"],
@@ -106,6 +109,22 @@ function buildStructuredData(
     image: `${baseUrl}/opengraph-image`,
     description:
       "Egypt's destination for authentic In-Ear Monitors (IEMs), Hi-Fi portable DACs, upgrade audio cables, and wireless audio gear with Cash on Delivery across all Egyptian governorates.",
+    address: {
+      "@type": "PostalAddress",
+      addressLocality: "Cairo",
+      addressCountry: "EG",
+    },
+    ...(contactPhone
+      ? {
+          contactPoint: {
+            "@type": "ContactPoint",
+            contactType: "customer service",
+            telephone: contactPhone,
+            areaServed: "EG",
+            availableLanguage: ["English", "Arabic"],
+          },
+        }
+      : {}),
     areaServed: {
       "@type": "Country",
       name: "EG",
@@ -124,6 +143,14 @@ function buildStructuredData(
       "@id": `${baseUrl}/#organization`,
     },
     inLanguage: "en-EG",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: `${baseUrl}/?q={search_term_string}`,
+      },
+      "query-input": "required name=search_term_string",
+    },
   };
 
   const itemListSchema = {
@@ -205,6 +232,32 @@ function buildStructuredData(
               ? "https://schema.org/InStock"
               : "https://schema.org/OutOfStock",
             itemCondition: "https://schema.org/NewCondition",
+            areaServed: {
+              "@type": "Country",
+              name: "EG",
+            },
+            shippingDetails: {
+              "@type": "OfferShippingDetails",
+              shippingDestination: {
+                "@type": "DefinedRegion",
+                addressCountry: "EG",
+              },
+              deliveryTime: {
+                "@type": "ShippingDeliveryTime",
+                handlingTime: {
+                  "@type": "QuantitativeValue",
+                  minValue: 0,
+                  maxValue: 1,
+                  unitCode: "DAY",
+                },
+                transitTime: {
+                  "@type": "QuantitativeValue",
+                  minValue: 1,
+                  maxValue: 3,
+                  unitCode: "DAY",
+                },
+              },
+            },
             seller: {
               "@id": `${baseUrl}/#organization`,
             },
@@ -256,7 +309,9 @@ export default async function Home() {
           (item) => item.question.trim().length > 0 && item.answer.trim().length > 0,
         )
       : [];
-  const jsonLd = buildStructuredData(activeProducts, visibleReviews, visibleFaqs);
+  const whatsappPhone =
+    initialCmsConfig.whatsappOrder?.phoneNumber || initialCmsConfig.header?.whatsappNumber;
+  const jsonLd = buildStructuredData(activeProducts, visibleReviews, visibleFaqs, whatsappPhone);
 
   return (
     <>

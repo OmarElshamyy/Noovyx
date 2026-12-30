@@ -124,17 +124,19 @@ function unlockBodyScroll() {
 export function Storefront({
   initialCmsConfig,
   initialProducts,
+  initialCategory = "All",
   initialSelectedProduct = null,
   initialProductHeading,
   initialProductHighlight,
 }: {
   initialCmsConfig?: StorefrontConfig;
   initialProducts?: Product[];
+  initialCategory?: string;
   initialSelectedProduct?: Product | null;
   initialProductHeading?: string;
   initialProductHighlight?: string;
 } = {}) {
-  const [activeCategory, setActiveCategory] = useState<string>("All");
+  const [activeCategory, setActiveCategory] = useState<string>(initialCategory || "All");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOrder, setSortOrder] = useState("featured");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -198,6 +200,25 @@ export function Storefront({
       setSelectedProduct(match);
     }
   }, [catalogProducts]);
+
+  // Support ?q= SearchAction URLs and pre-filtered /category/[slug] landing pages
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = reduceMotion ? "auto" : "smooth";
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q")?.trim();
+    if (q) {
+      setSearchQuery(q);
+      document.getElementById("catalog")?.scrollIntoView({ behavior });
+      return;
+    }
+    if (initialCategory && initialCategory !== "All" && !initialSelectedProduct) {
+      window.setTimeout(() => {
+        document.getElementById("catalog")?.scrollIntoView({ behavior });
+      }, 120);
+    }
+  }, [initialCategory, initialSelectedProduct]);
 
 
   const filteredProducts = useMemo(() => {
@@ -779,7 +800,16 @@ export function Storefront({
                           className={isActive ? "active" : ""}
                           key={cat.id || `${cat.filterValue}-${idx}`}
                           type="button"
-                          onClick={() => setActiveCategory(cat.filterValue)}
+                          onClick={() => {
+                            setActiveCategory(cat.filterValue);
+                            if (
+                              cat.filterValue === "All" &&
+                              typeof window !== "undefined" &&
+                              window.location.pathname.startsWith("/category/")
+                            ) {
+                              window.history.replaceState(window.history.state, "", "/");
+                            }
+                          }}
                         >
                           {cat.label}
                         </button>

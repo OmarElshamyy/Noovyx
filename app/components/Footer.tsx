@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { categoryLabelToSlug } from "../../lib/categorySeo";
 import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "../../storefrontConfig";
 
 export function Footer({
@@ -154,9 +156,10 @@ export function Footer({
         <div className="footer-links-col">
           <h4>Shop</h4>
           <ul>
-            <li><a href="#bestsellers">Best Sellers</a></li>
-            <li><a href="#catalog">All Products</a></li>
-            <li><a href="#sound-finder">Find Ideal Earphones</a></li>
+            <li><Link href="/#bestsellers">Best Sellers</Link></li>
+            <li><Link href="/#catalog">All Products</Link></li>
+            <li><Link href="/category/gaming-iems">Gaming IEMs</Link></li>
+            <li><Link href="/#sound-finder">Find Ideal Earphones</Link></li>
           </ul>
         </div>
         <div className="footer-links-col">
@@ -164,17 +167,25 @@ export function Footer({
           <ul>
             {footerCategories.map((cat) => (
               <li key={cat.id || cat.label}>
-                <a
-                  href="#catalog"
+                <Link
+                  href={`/category/${encodeURIComponent(categoryLabelToSlug(cat.filterValue))}`}
                   onClick={(e) => {
-                    if (onSelectCategory) {
+                    if (
+                      onSelectCategory &&
+                      typeof window !== "undefined" &&
+                      window.location.pathname === "/" &&
+                      !e.metaKey &&
+                      !e.ctrlKey &&
+                      !e.shiftKey &&
+                      e.button === 0
+                    ) {
                       e.preventDefault();
                       onSelectCategory(cat.filterValue);
                     }
                   }}
                 >
                   {cat.label}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>
@@ -182,9 +193,10 @@ export function Footer({
         <div className="footer-links-col">
           <h4>Information</h4>
           <ul>
-            <li><a href="#top">About the Store</a></li>
-            <li><a href="#catalog">How to Order</a></li>
-            <li><a href="#catalog">Cash on Delivery</a></li>
+            <li><Link href="/#guides">Audio Guides</Link></li>
+            <li><Link href="/#faq">FAQ</Link></li>
+            <li><Link href="/#catalog">How to Order</Link></li>
+            <li><Link href="/#catalog">Cash on Delivery</Link></li>
           </ul>
         </div>
       </div>

@@ -36,11 +36,11 @@ export const SEO_GUIDES: SeoGuide[] = [
     updatedAt: "2026-11-20",
     readingTime: "5 min read",
     recommendedProductSlugs: [
-      "kz-zs10-pro-2",
       "kz-as16-pro-x",
-      "kz-zsn-pro-x",
-      "kiwi-ears-terras",
-      "azla-sednaearfit-foamax",
+      "kz-duonic",
+      "kz-castor-pro-2",
+      "kz-d-fi",
+      "trn-eartips-6pcs",
     ],
     sections: [
       {
@@ -85,11 +85,11 @@ export const SEO_GUIDES: SeoGuide[] = [
     updatedAt: "2026-11-20",
     readingTime: "6 min read",
     recommendedProductSlugs: [
-      "kz-pr3-planar",
+      "kz-castor-pro-2",
+      "kz-duonic",
       "kz-as16-pro-x",
-      "kz-zs10-pro-2",
-      "crinear-protocol-micro",
-      "tanchjim-space-2",
+      "kz-d-fi",
+      "kz-gale",
     ],
     sections: [
       {
@@ -128,11 +128,11 @@ export const SEO_GUIDES: SeoGuide[] = [
     updatedAt: "2026-11-20",
     readingTime: "5 min read",
     recommendedProductSlugs: [
-      "kz-am02-dac",
-      "jcally-jm20max",
-      "kiwi-ears-allegro-bal",
-      "spinfit-neo",
-      "azla-sednaearfit-max",
+      "kz-gale",
+      "kz-duonic",
+      "kz-castor-pro-2",
+      "kz-d-fi",
+      "trn-eartips-6pcs",
     ],
     sections: [
       {
@@ -162,19 +162,19 @@ export const SEO_GUIDES: SeoGuide[] = [
     title: "Best gaming IEMs in Egypt for Valorant, CS2, and competitive FPS",
     metaTitle: "Best Gaming IEMs in Egypt for Valorant & CS2 (2026 Buyer Guide)",
     metaDescription:
-      "Compare the best gaming In-Ear Monitors (IEMs) in Egypt for footsteps and directional imaging: KZ Castor Bass vs KZ ZS10 Pro 2 vs KZ ZSN Pro X.",
+      "Compare the best gaming In-Ear Monitors (IEMs) in Egypt for footsteps and directional imaging: KZ Castor Pro 2, KZ Duonic, KZ Gale, and KZ EDX Pro X.",
     excerpt:
-      "Pinpoint 3D footstep imaging, tuning switch presets for competitive FPS, and zero-latency DAC pairings.",
+      "Pinpoint 3D footstep imaging, tuning switch presets for competitive FPS, and low-latency wired options.",
     image: "/styles/gamers.jpg",
     publishedAt: "2026-10-20",
-    updatedAt: "2026-11-20",
+    updatedAt: "2026-12-30",
     readingTime: "6 min read",
     recommendedProductSlugs: [
-      "kz-castor-bass",
-      "kz-zs10-pro-2",
-      "kz-zsn-pro-x",
+      "kz-castor-pro-2",
+      "kz-duonic",
       "kz-gale",
-      "celest-cd-3",
+      "kz-edx-pro-x",
+      "kz-as16-pro-x",
     ],
     sections: [
       {
@@ -185,15 +185,59 @@ export const SEO_GUIDES: SeoGuide[] = [
         ],
       },
       {
-        heading: "Top Gaming IEMs Compared: KZ Castor vs. ZS10 Pro 2 vs. ZSN Pro X",
+        heading: "Top Gaming IEMs Compared in Egypt",
         paragraphs: [
-          "Depending on your budget and preferred sound signature, three models dominate competitive gaming in Egypt:",
+          "Depending on your budget and preferred sound signature, these four live KZ models lead competitive gaming in Egypt:",
         ],
         bullets: [
-          "KZ Castor Bass Edition (EGP 780): Dual dynamic drivers with 4 tuning switches. Set switches 1 & 2 UP for tight low-end grenade punch that stays separated from midrange footsteps.",
-          "KZ ZSN Pro X (EGP 890): 1DD + 1BA hybrid with boosted upper-midrange detail that highlights subtle crouch-walk footsteps and spike defuse audio cues.",
-          "KZ ZS10 Pro 2 (EGP 1,890): Flagship 1DD + 4BA 5-driver hybrid per side with a 3-way electronic crossover—delivers the widest holographic soundstage and vertical elevation accuracy.",
-          "Celest CD-3 Gaming Dongle (EGP 650): Plug-and-play USB-C DAC that eliminates PC motherboard static and supports inline microphone comms.",
+          "KZ EDX Pro X (EGP 850): Budget super-linear dynamic driver entry pick with clean vocals and zero-latency wired response.",
+          "KZ Gale Gaming IEM (EGP 1,300): Dedicated FPS gaming tuning with punchy gunshots, crisp footsteps, and optional Type-C DSP EQ modes.",
+          "KZ Duonic (EGP 1,800): Planar + Dynamic hybrid driver with 4 tuning switches — separates deep sub-bass impact from midrange footsteps cleanly.",
+          "KZ Castor Pro 2 (EGP 1,999): Flagship 10mm Planar + 10mm Dynamic hybrid with quad-magnet precision and 4-level tuning switches for pinpoint imaging.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "b5",
+    slug: "kz-duonic-vs-kz-castor-pro-2-vs-kz-d-fi-egypt",
+    tag: "Comparison",
+    title: "KZ Duonic vs KZ Castor Pro 2 vs KZ D-Fi: Which KZ IEM to Buy in Egypt?",
+    metaTitle: "KZ Duonic vs KZ Castor Pro 2 vs KZ D-Fi | Best KZ IEM Egypt",
+    metaDescription:
+      "Side-by-side comparison of KZ Duonic, KZ Castor Pro 2, KZ D-Fi, and KZ AS16 Pro X in Egypt: driver tech, tuning switches, gaming imaging, and prices.",
+    excerpt:
+      "Planar + dynamic hybrid vs dual-magnet dynamic vs 16BA: find the right KZ tuning for gaming, bass, or studio detail.",
+    image: "/styles/sound-style.webp",
+    publishedAt: "2026-12-30",
+    updatedAt: "2026-12-30",
+    readingTime: "6 min read",
+    recommendedProductSlugs: [
+      "kz-duonic",
+      "kz-castor-pro-2",
+      "kz-d-fi",
+      "kz-as16-pro-x",
+      "kz-gale",
+      "kz-edx-pro-x",
+    ],
+    sections: [
+      {
+        heading: "Quick Comparison: Driver Architecture & Best Use Case",
+        paragraphs: [
+          "Choosing between KZ's newest hybrid and dynamic models comes down to driver layout, tuning switches, and how you listen every day. All models below are available in Egypt at Noovyx with fast Cash on Delivery.",
+        ],
+        bullets: [
+          "KZ Duonic (EGP 1,800) — 8mm Flux3 Planar + 8mm Dynamic Hybrid with 4 tuning switches. Best all-rounder for punchy bass, EDM, hip-hop, and gaming.",
+          "KZ Castor Pro 2 (EGP 1,999) — 10mm Planar Magnetic + 10mm Dynamic Hybrid with quad-magnet tech and 4-level switches. Best for wide staging and customizable bass/treble.",
+          "KZ D-Fi (EGP 1,400) — 10mm Dual-Magnet Dynamic Driver with Zobel Network Circuit and full-metal shell. Best for smooth, natural vocals and balanced music listening.",
+          "KZ AS16 Pro X (EGP 2,900) — 16 Balanced Armature Drivers (8 per side) with 3-way crossover. Best for studio monitoring, musicians, and analytical detail.",
+        ],
+      },
+      {
+        heading: "Which One Should You Pick for Gaming vs. Music?",
+        paragraphs: [
+          "If you prioritize competitive FPS gaming (Valorant, CS2, Call of Duty) and love modern sub-bass texture, go with the KZ Castor Pro 2, KZ Duonic, or KZ Gale Gaming IEM. Their fast planar/dynamic transients keep explosions from masking directional footsteps.",
+          "If you want pure vocal smoothness, durable metal housings, and zero-fatigue everyday listening, the KZ D-Fi hits the sweet spot under EGP 1,500. For producers and stage performers demanding maximum instrument separation, the KZ AS16 Pro X delivers reference-level clarity.",
         ],
       },
     ],

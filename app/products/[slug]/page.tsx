@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { products as defaultProducts } from "../../../products";
 import { getPublicProducts } from "../../../productService";
 import { buildProductSeoMeta } from "../../../lib/productSeo";
+import { categoryLabelToSlug } from "../../../lib/categorySeo";
 import { DEFAULT_STOREFRONT_CONFIG, loadStorefrontConfig } from "../../../storefrontConfig";
 import { Storefront } from "../../storefront";
 import type { Product } from "../../../types";
@@ -146,7 +147,7 @@ export default async function ProductDetailPage({
             "@type": "ListItem",
             position: 2,
             name: product.category,
-            item: `${baseUrl}/#catalog`,
+            item: `${baseUrl}/category/${encodeURIComponent(categoryLabelToSlug(product.category))}`,
           },
           {
             "@type": "ListItem",

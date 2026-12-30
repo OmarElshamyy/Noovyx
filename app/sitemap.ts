@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { products as defaultProducts } from "../products";
 import { getPublicProducts } from "../productService";
+import { CATEGORY_SEO_PAGES, categoryLabelToSlug } from "../lib/categorySeo";
 import { SEO_GUIDES } from "../lib/seoGuides";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -13,11 +14,42 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ? liveProducts.filter((p) => p.isActive !== false)
       : defaultProducts;
 
-  const productEntries: MetadataRoute.Sitemap = activeProducts.map((product) => ({
-    url: `${baseUrl}/products/${encodeURIComponent(product.slug || product.id)}`,
+  const productEntries: MetadataRoute.Sitemap = activeProducts.map((product) => {
+    const rawImgs =
+      product.imageUrls && product.imageUrls.length > 0
+        ? product.imageUrls
+        : product.imageUrl
+          ? [product.imageUrl]
+          : [];
+    const absImages = rawImgs
+      .filter((img) => img && !img.startsWith("data:"))
+      .map((img) =>
+        img.startsWith("http")
+          ? img
+          : `${baseUrl}${img.startsWith("/") ? "" : "/"}${img}`,
+      );
+
+    return {
+      url: `${baseUrl}/products/${encodeURIComponent(product.slug || product.id)}`,
+      lastModified,
+      changeFrequency: "daily",
+      priority: 0.9,
+      ...(absImages.length > 0 ? { images: absImages } : {}),
+    };
+  });
+
+  const activeCategorySlugs = new Set<string>(["iems", "gaming-iems", "ear-tips"]);
+  for (const product of activeProducts) {
+    activeCategorySlugs.add(categoryLabelToSlug(product.category));
+  }
+
+  const categoryEntries: MetadataRoute.Sitemap = CATEGORY_SEO_PAGES.filter((cat) =>
+    activeCategorySlugs.has(cat.slug),
+  ).map((cat) => ({
+    url: `${baseUrl}/category/${encodeURIComponent(cat.slug)}`,
     lastModified,
-    changeFrequency: "daily",
-    priority: 0.9,
+    changeFrequency: "weekly",
+    priority: 0.85,
   }));
 
   const guideEntries: MetadataRoute.Sitemap = SEO_GUIDES.map((guide) => ({
@@ -35,6 +67,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 1.0,
     },
     ...productEntries,
+    ...categoryEntries,
     ...guideEntries,
   ];
 }

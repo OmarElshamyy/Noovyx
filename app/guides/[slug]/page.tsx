@@ -3,10 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getGuideBySlug, SEO_GUIDES } from "../../../lib/seoGuides";
 import { formatCurrency, products as defaultProducts } from "../../../products";
+import { getPublicProducts } from "../../../productService";
 
-export async function generateStaticParams() {
-  return SEO_GUIDES.map((g) => ({ slug: g.slug }));
-}
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
@@ -56,9 +55,19 @@ export default async function GuideDetailPage({
 
   const baseUrl = "https://noovyx.com";
   const canonicalUrl = `${baseUrl}/guides/${encodeURIComponent(guide.slug)}`;
-  const recommendedProducts = defaultProducts.filter((p) =>
-    guide.recommendedProductSlugs.includes(p.slug || p.id),
+  const live = await getPublicProducts().catch(() => defaultProducts);
+  const activeProducts =
+    live.filter((p) => p.isActive !== false).length > 0
+      ? live.filter((p) => p.isActive !== false)
+      : defaultProducts.filter((p) => p.isActive !== false);
+  const matchedProducts = activeProducts.filter(
+    (p) =>
+      guide.recommendedProductSlugs.includes(p.slug || "") ||
+      guide.recommendedProductSlugs.includes(p.id),
   );
+  const recommendedProducts =
+    matchedProducts.length > 0 ? matchedProducts : activeProducts.slice(0, 4);
+  const otherGuides = SEO_GUIDES.filter((g) => g.slug !== guide.slug);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -182,7 +191,7 @@ export default async function GuideDetailPage({
             }}
           >
             {recommendedProducts.map((product) => (
-              <a
+              <Link
                 key={product.id}
                 href={`/products/${encodeURIComponent(product.slug || product.id)}`}
                 style={{
@@ -198,7 +207,49 @@ export default async function GuideDetailPage({
                 <p style={{ fontSize: "0.95rem", color: "#00e5ff", fontWeight: 700, margin: 0 }}>
                   {formatCurrency(product.price)}
                 </p>
-              </a>
+              </Link>
+            ))}
+          </div>
+          <div style={{ marginTop: "20px", display: "flex", flexWrap: "wrap", gap: "12px" }}>
+            <Link
+              href="/category/iems"
+              style={{ color: "#00e5ff", fontSize: "0.92rem", fontWeight: 600 }}
+            >
+              Browse All In-Ear Monitors (IEMs) in Egypt →
+            </Link>
+            <Link
+              href="/category/gaming-iems"
+              style={{ color: "#9fb0cf", fontSize: "0.92rem", fontWeight: 600 }}
+            >
+              Explore Gaming IEMs →
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {otherGuides.length > 0 && (
+        <section style={{ marginTop: "40px" }} aria-label="More audio guides">
+          <h2 style={{ fontSize: "1.2rem", color: "#f4f8ff", marginBottom: "14px" }}>
+            More Audio Guides in Egypt
+          </h2>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px" }}>
+            {otherGuides.map((g) => (
+              <Link
+                key={g.slug}
+                href={`/guides/${encodeURIComponent(g.slug)}`}
+                style={{
+                  display: "block",
+                  background: "rgba(16, 25, 43, 0.56)",
+                  border: "1px solid rgba(0, 229, 255, 0.14)",
+                  borderRadius: "8px",
+                  padding: "14px 16px",
+                }}
+              >
+                <p style={{ fontSize: "0.75rem", color: "#00e5ff", textTransform: "uppercase", margin: "0 0 6px" }}>
+                  {g.tag}
+                </p>
+                <h3 style={{ fontSize: "0.96rem", color: "#f4f8ff", margin: 0, lineHeight: 1.4 }}>{g.title}</h3>
+              </Link>
             ))}
           </div>
         </section>

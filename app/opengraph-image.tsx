@@ -87,7 +87,7 @@ export default function OpenGraphImage() {
               lineHeight: 1.4,
             }}
           >
-            KZ Castor | ZS10 Pro 2 | ZSN Pro X | Wireless Earhooks | Type-C DACs | Upgrade Cables
+            KZ Duonic | Castor Pro 2 | AS16 Pro X | D-Fi | Gale | EDX Pro X | Ear Tips
           </div>
         </div>
 

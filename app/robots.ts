@@ -4,7 +4,14 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
-        userAgent: "*",
+        userAgent: [
+          "*",
+          "Googlebot",
+          "Bingbot",
+          "OAI-SearchBot",
+          "PerplexityBot",
+          "Applebot",
+        ],
         allow: "/",
         disallow: ["/admin", "/api/"],
       },

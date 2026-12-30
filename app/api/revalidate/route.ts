@@ -9,6 +9,8 @@ export async function POST() {
       revalidatePath("/", "layout");
       revalidatePath("/");
       revalidatePath("/sitemap.xml");
+      revalidatePath("/llms.txt");
+      revalidatePath("/category/[slug]", "page");
       revalidatePath("/products/[slug]", "page");
       revalidatePath("/guides/[slug]", "page");
       return NextResponse.json({ revalidated: true }, { status: 200 });
