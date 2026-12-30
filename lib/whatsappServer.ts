@@ -1,27 +1,9 @@
 import { formatCurrency } from "../products";
-import { normalizeWhatsAppNumber } from "./whatsapp";
+import { normalizeWhatsAppNumber, renderWhatsAppReceipt, type WhatsAppReceiptData } from "./whatsapp";
 
 export type WhatsAppProviderName = "meta" | "waha" | "evolution" | "ultramsg" | "twilio" | "webhook";
 
-export type WhatsAppReceiptOrder = {
-  orderId: string;
-  orderNumber?: string;
-  customerName: string;
-  contact: string;
-  address: string;
-  notes?: string;
-  subtotal: number;
-  shippingFee?: number | null;
-  codFee?: number | null;
-  discountAmount?: number | null;
-  grandTotal?: number | null;
-  items: {
-    name: string;
-    variantTitle?: string;
-    quantity: number;
-    unitPrice: number;
-  }[];
-};
+export type WhatsAppReceiptOrder = WhatsAppReceiptData;
 
 export type WhatsAppSendResult = {
   status: "sent" | "not_configured" | "failed" | "disabled";
@@ -68,55 +50,12 @@ export function formatCustomerOrderReceipt(
   options?: {
     storeName?: string;
     greeting?: string;
+    footer?: string;
+    paymentMethod?: string;
+    receiptTemplate?: string;
   },
 ): string {
-  const storeName = (options?.storeName || "NOOVYX").trim();
-  const displayId = order.orderNumber || order.orderId;
-  const total = order.grandTotal ?? order.subtotal;
-
-  const lines: string[] = [
-    `*${storeName} — Order Receipt*`,
-    `Order ID: *#${displayId}*`,
-    "",
-    options?.greeting?.trim()
-      ? options.greeting.trim()
-      : `Thank you, ${order.customerName}! Your order request has been received.`,
-    "",
-    "*Order Summary:*",
-  ];
-
-  order.items.forEach((item, idx) => {
-    const versionPart = item.variantTitle ? ` (${item.variantTitle})` : "";
-    lines.push(
-      `${idx + 1}. ${item.quantity}× ${item.name}${versionPart} — ${formatCurrency(item.unitPrice * item.quantity)}`,
-    );
-  });
-
-  lines.push("");
-  lines.push(`Subtotal: ${formatCurrency(order.subtotal)}`);
-  if (typeof order.discountAmount === "number" && order.discountAmount > 0) {
-    lines.push(`Discount: -${formatCurrency(order.discountAmount)}`);
-  }
-  if (typeof order.shippingFee === "number" && order.shippingFee > 0) {
-    lines.push(`Shipping: ${formatCurrency(order.shippingFee)}`);
-  }
-  if (typeof order.codFee === "number" && order.codFee > 0) {
-    lines.push(`COD Fee: ${formatCurrency(order.codFee)}`);
-  }
-  lines.push(`*Total: ${formatCurrency(total)}*`);
-  lines.push("Payment Method: Cash on Delivery (COD)");
-
-  lines.push("", "*Delivery Details:*", `Name: ${order.customerName}`, `Address: ${order.address}`);
-  if (order.notes?.trim()) {
-    lines.push(`Notes: ${order.notes.trim()}`);
-  }
-
-  lines.push(
-    "",
-    "Our team will confirm stock and delivery timing with you shortly. Thank you for shopping with Noovyx!",
-  );
-
-  return lines.join("\n");
+  return renderWhatsAppReceipt(order, options);
 }
 
 async function sendViaMetaCloudApi(
@@ -383,6 +322,10 @@ export async function sendWhatsAppOrderReceipt(
     enabled?: boolean;
     storeName?: string;
     greeting?: string;
+    footer?: string;
+    paymentMethod?: string;
+    receiptTemplate?: string;
+    customMessage?: string;
   },
 ): Promise<WhatsAppSendResult> {
   if (options?.enabled === false) {
@@ -403,10 +346,15 @@ export async function sendWhatsAppOrderReceipt(
     };
   }
 
-  const message = formatCustomerOrderReceipt(order, {
-    storeName: options?.storeName,
-    greeting: options?.greeting,
-  });
+  const message = options?.customMessage?.trim()
+    ? options.customMessage.trim().slice(0, 4000)
+    : formatCustomerOrderReceipt(order, {
+        storeName: options?.storeName,
+        greeting: options?.greeting,
+        footer: options?.footer,
+        paymentMethod: options?.paymentMethod,
+        receiptTemplate: options?.receiptTemplate,
+      });
 
   try {
     if (providerInfo.provider === "meta") {

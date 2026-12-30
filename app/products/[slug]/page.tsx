@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { formatCurrency, products as defaultProducts } from "../../../products";
 import { getPublicProducts } from "../../../productService";
+import { buildProductSeoMeta } from "../../../lib/productSeo";
 import { DEFAULT_STOREFRONT_CONFIG, loadStorefrontConfig } from "../../../storefrontConfig";
 import type { Product } from "../../../types";
 
@@ -49,48 +50,38 @@ export async function generateMetadata({
 
   const canonicalSlug = product.slug || product.id;
   const canonicalUrl = `https://noovyx.com/products/${encodeURIComponent(canonicalSlug)}`;
-  const priceText = formatCurrency(product.price);
-  const cleanFirstLine = (product.description || "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const rawDesc = `${product.name} (${priceText}) in Egypt. ${cleanFirstLine} Fast Cash on Delivery across Cairo, Giza & all governorates.`;
-  const description = rawDesc.length > 152 ? `${rawDesc.slice(0, 149)}...` : rawDesc;
   const primaryImage = product.imageUrl || product.imageUrls?.[0] || "/products/kz-castor-bass.png";
-  const baseName = product.name.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  const seo = buildProductSeoMeta(product);
 
   return {
-    title: `${product.name} Price in Egypt (${priceText}) — Buy ${product.category}`,
-    description,
-    keywords: [
-      product.name,
-      baseName,
-      `${product.name} Egypt`,
-      `${baseName} Egypt`,
-      `${product.name} price in Egypt`,
-      `${baseName} price in Egypt`,
-      `Buy ${product.name} Egypt`,
-      `${product.category} Egypt`,
-      `سماعة ${baseName} مصر`,
-      `سعر ${baseName} في مصر`,
-      "Noovyx Egypt",
-      "noovyx.com",
-    ],
+    title: {
+      absolute: seo.title,
+    },
+    description: seo.description,
+    keywords: seo.keywords,
     alternates: {
       canonical: canonicalUrl,
     },
     openGraph: {
       type: "website",
       url: canonicalUrl,
-      title: `${product.name} (${priceText}) | Noovyx Egypt`,
-      description,
+      siteName: "Noovyx",
+      title: seo.title,
+      description: seo.description,
       images: [
         {
           url: primaryImage,
           width: 800,
           height: 800,
-          alt: `${product.name} — Authentic ${product.category} at Noovyx Egypt`,
+          alt: `${seo.heading} — ${seo.highlight} at Noovyx Egypt`,
         },
       ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: seo.title,
+      description: seo.description,
+      images: [primaryImage],
     },
   };
 }
@@ -111,6 +102,11 @@ export default async function ProductDetailPage({
     notFound();
   }
 
+  if (product.slug && decodeURIComponent(slug) !== product.slug) {
+    permanentRedirect(`/products/${encodeURIComponent(product.slug)}`);
+  }
+
+  const seo = buildProductSeoMeta(product);
   const baseUrl = "https://noovyx.com";
   const productSlug = product.slug || product.id;
   const canonicalUrl = `${baseUrl}/products/${encodeURIComponent(productSlug)}`;
@@ -215,6 +211,28 @@ export default async function ProductDetailPage({
             "@type": "Country",
             name: "EG",
           },
+          shippingDetails: {
+            "@type": "OfferShippingDetails",
+            shippingDestination: {
+              "@type": "DefinedRegion",
+              addressCountry: "EG",
+            },
+            deliveryTime: {
+              "@type": "ShippingDeliveryTime",
+              handlingTime: {
+                "@type": "QuantitativeValue",
+                minValue: 0,
+                maxValue: 1,
+                unitCode: "DAY",
+              },
+              transitTime: {
+                "@type": "QuantitativeValue",
+                minValue: 1,
+                maxValue: 3,
+                unitCode: "DAY",
+              },
+            },
+          },
           seller: {
             "@type": "Organization",
             name: "Noovyx",
@@ -294,7 +312,10 @@ export default async function ProductDetailPage({
           <p className="category-label" style={{ color: "#00e5ff", textTransform: "uppercase", fontSize: "0.78rem", letterSpacing: "0.12em" }}>
             {product.category} · Authentic Stock in Egypt (متوفر في مصر)
           </p>
-          <h1 style={{ fontSize: "2rem", margin: "8px 0 12px", color: "#f4f8ff" }}>{product.name}</h1>
+          <h1 style={{ fontSize: "2rem", margin: "8px 0 6px", color: "#f4f8ff" }}>{seo.heading}</h1>
+          <p style={{ fontSize: "1rem", fontWeight: 600, color: "#9fb0cf", margin: "0 0 12px" }}>
+            {seo.highlight}
+          </p>
           <p style={{ fontSize: "1.5rem", fontWeight: 700, color: "#00e5ff", margin: "0 0 12px" }}>
             {formatCurrency(product.price)}
           </p>

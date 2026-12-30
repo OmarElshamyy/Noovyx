@@ -122,6 +122,163 @@ export function formatCheckoutOrderWhatsAppMessage({
   return lines.join("\n");
 }
 
+export const DEFAULT_WHATSAPP_RECEIPT_GREETING =
+  "Thank you for your order! Here is your official Noovyx order receipt:";
+
+export const DEFAULT_WHATSAPP_RECEIPT_FOOTER =
+  "Our team will confirm stock and delivery timing with you shortly. Thank you for shopping with Noovyx!";
+
+export const DEFAULT_WHATSAPP_PAYMENT_METHOD = "Cash on Delivery (COD)";
+
+export const DEFAULT_WHATSAPP_RECEIPT_TEMPLATE = `*{{store_name}} — Order Receipt*
+Order ID: *#{{order_id}}*
+
+{{greeting}}
+
+*Order Summary:*
+{{items}}
+
+{{totals}}
+Payment Method: {{payment_method}}
+
+*Delivery Details:*
+Name: {{customer_name}}
+Address: {{address}}{{notes_block}}
+
+{{footer}}`;
+
+export const WHATSAPP_RECEIPT_PLACEHOLDERS: { token: string; label: string }[] = [
+  { token: "{{store_name}}", label: "Store name" },
+  { token: "{{order_id}}", label: "Order ID" },
+  { token: "{{customer_name}}", label: "Customer name" },
+  { token: "{{phone}}", label: "Phone" },
+  { token: "{{greeting}}", label: "Greeting" },
+  { token: "{{items}}", label: "Items list" },
+  { token: "{{subtotal}}", label: "Subtotal" },
+  { token: "{{total}}", label: "Total" },
+  { token: "{{totals}}", label: "Totals block" },
+  { token: "{{payment_method}}", label: "Payment method" },
+  { token: "{{address}}", label: "Address" },
+  { token: "{{notes}}", label: "Notes" },
+  { token: "{{notes_block}}", label: "Notes line" },
+  { token: "{{status}}", label: "Order status" },
+  { token: "{{footer}}", label: "Footer" },
+];
+
+export type WhatsAppReceiptData = {
+  orderId: string;
+  orderNumber?: string;
+  customerName: string;
+  contact: string;
+  address: string;
+  notes?: string;
+  status?: string;
+  subtotal: number;
+  shippingFee?: number | null;
+  codFee?: number | null;
+  discountAmount?: number | null;
+  grandTotal?: number | null;
+  items: {
+    name: string;
+    variantTitle?: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
+};
+
+export const SAMPLE_WHATSAPP_RECEIPT_ORDER: WhatsAppReceiptData = {
+  orderId: "NX-1042",
+  orderNumber: "NX-1042",
+  customerName: "Ahmed Hassan",
+  contact: "01012345678",
+  address: "Cairo - Nasr City",
+  notes: "Call before delivery",
+  status: "new",
+  subtotal: 950,
+  grandTotal: 950,
+  items: [
+    {
+      name: "KZ Gale",
+      variantTitle: "Type-C",
+      quantity: 1,
+      unitPrice: 950,
+    },
+  ],
+};
+
+export function renderWhatsAppReceipt(
+  order: WhatsAppReceiptData,
+  options?: {
+    storeName?: string;
+    greeting?: string;
+    footer?: string;
+    paymentMethod?: string;
+    receiptTemplate?: string;
+  },
+): string {
+  const storeName = (options?.storeName || "NOOVYX").trim();
+  const displayId = (order.orderNumber || order.orderId || "").trim();
+  const total = order.grandTotal ?? order.subtotal;
+  const greeting =
+    options?.greeting?.trim() || DEFAULT_WHATSAPP_RECEIPT_GREETING;
+  const footer =
+    options?.footer !== undefined
+      ? options.footer.trim()
+      : DEFAULT_WHATSAPP_RECEIPT_FOOTER;
+  const paymentMethod =
+    options?.paymentMethod?.trim() || DEFAULT_WHATSAPP_PAYMENT_METHOD;
+  const template =
+    options?.receiptTemplate?.trim() || DEFAULT_WHATSAPP_RECEIPT_TEMPLATE;
+
+  const itemsText = order.items
+    .map((item, idx) => {
+      const versionPart = item.variantTitle ? ` (${item.variantTitle})` : "";
+      return `${idx + 1}. ${item.quantity}× ${item.name}${versionPart} — ${formatCurrency(item.unitPrice * item.quantity)}`;
+    })
+    .join("\n");
+
+  const totalsLines: string[] = [`Subtotal: ${formatCurrency(order.subtotal)}`];
+  if (typeof order.discountAmount === "number" && order.discountAmount > 0) {
+    totalsLines.push(`Discount: -${formatCurrency(order.discountAmount)}`);
+  }
+  if (typeof order.shippingFee === "number" && order.shippingFee > 0) {
+    totalsLines.push(`Shipping: ${formatCurrency(order.shippingFee)}`);
+  }
+  if (typeof order.codFee === "number" && order.codFee > 0) {
+    totalsLines.push(`COD Fee: ${formatCurrency(order.codFee)}`);
+  }
+  totalsLines.push(`*Total: ${formatCurrency(total)}*`);
+  const totalsText = totalsLines.join("\n");
+
+  const cleanNotes = order.notes?.trim() || "";
+  const notesBlock = cleanNotes ? `\nNotes: ${cleanNotes}` : "";
+
+  const replacements: Record<string, string> = {
+    "{{store_name}}": storeName,
+    "{{order_id}}": displayId,
+    "{{customer_name}}": order.customerName,
+    "{{phone}}": order.contact,
+    "{{greeting}}": greeting,
+    "{{items}}": itemsText,
+    "{{subtotal}}": formatCurrency(order.subtotal),
+    "{{total}}": formatCurrency(total),
+    "{{totals}}": totalsText,
+    "{{payment_method}}": paymentMethod,
+    "{{address}}": order.address,
+    "{{notes}}": cleanNotes,
+    "{{notes_block}}": notesBlock,
+    "{{status}}": (order.status || "new").toUpperCase(),
+    "{{footer}}": footer,
+  };
+
+  let rendered = template;
+  for (const [token, value] of Object.entries(replacements)) {
+    rendered = rendered.split(token).join(value);
+  }
+
+  return rendered.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function formatAdminOrderWhatsAppMessage(order: AdminOrder): string {
   const displayId = order.orderNumber || order.id;
   const itemLines = order.items.map((item, idx) => {

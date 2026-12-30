@@ -246,15 +246,29 @@ export async function updateOrderStatus(
 }
 
 /**
- * Architectural Correction #2:
- * Direct deletion of historical orders is disabled in Supabase to preserve financial & audit history.
+ * Permanently deletes an order via the audited admin_delete_order RPC in Supabase
+ * (optionally restoring item stock and writing an audit snapshot to admin_audit_log).
  */
-export async function deleteOrder(orderId: string): Promise<void> {
+export async function deleteOrder(orderId: string, restoreStock = true): Promise<void> {
   const mode = getDataBackendMode();
   if (mode === "supabase" || mode === "hybrid") {
-    throw new Error(
-      "Direct deletion of historical orders is disabled to preserve financial & audit integrity. Set status to 'cancelled' instead.",
-    );
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      throw new Error("Supabase is not configured.");
+    }
+
+    const { error } = await supabase.rpc("admin_delete_order", {
+      p_order_id: orderId,
+      p_restore_stock: restoreStock,
+    });
+
+    if (error) {
+      throw new Error(`Failed to delete order: ${error.message}`);
+    }
+
+    if (mode === "supabase") {
+      return;
+    }
   }
 
   if (!db) {

@@ -35,7 +35,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
   }
 
-  let body: { phoneNumber?: string; greeting?: string; storeName?: string } = {};
+  let body: {
+    phoneNumber?: string;
+    greeting?: string;
+    footer?: string;
+    paymentMethod?: string;
+    receiptTemplate?: string;
+    customMessage?: string;
+    storeName?: string;
+  } = {};
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -57,6 +65,8 @@ export async function POST(req: NextRequest) {
       customerName: "Noovyx Admin Test",
       contact: phoneNumber,
       address: "Cairo - Test Delivery Address",
+      notes: "Call before delivery",
+      status: "new",
       subtotal: 950,
       grandTotal: 950,
       items: [
@@ -72,6 +82,10 @@ export async function POST(req: NextRequest) {
       enabled: true,
       storeName: body.storeName || "NOOVYX",
       greeting: body.greeting,
+      footer: body.footer,
+      paymentMethod: body.paymentMethod,
+      receiptTemplate: body.receiptTemplate,
+      customMessage: body.customMessage,
     },
   );
 

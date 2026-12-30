@@ -23,6 +23,7 @@ import { getSupabaseBrowserClient } from "../../lib/supabase/client";
 import { getDataBackendMode } from "../../lib/supabase/env";
 import { uploadImageToSupabaseStorage } from "../../lib/supabase/storage";
 import {
+  deleteOrder,
   getAdminOrders,
   updateOrderStatus,
 } from "../../orderService";
@@ -45,7 +46,7 @@ import {
   type StorefrontConfig,
 } from "../../storefrontConfig";
 import { AdminHomepageEditor } from "../components/AdminHomepageEditor";
-import { buildWhatsAppUrl, formatAdminOrderWhatsAppMessage } from "../../lib/whatsapp";
+import { buildWhatsAppUrl, renderWhatsAppReceipt } from "../../lib/whatsapp";
 
 type AdminTab = "homepage" | "catalog" | "quick-add" | "bulk" | "orders";
 
@@ -378,6 +379,12 @@ export default function AdminPage() {
   const [loginError, setLoginError] = useState<string>("");
   const [variantUrlDrafts, setVariantUrlDrafts] = useState<Record<number, string>>({});
   const [previewVariantIdx, setPreviewVariantIdx] = useState<number>(0);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const [receiptModalOrder, setReceiptModalOrder] = useState<AdminOrder | null>(null);
+  const [receiptModalText, setReceiptModalText] = useState<string>("");
+  const [isSendingCustomReceipt, setIsSendingCustomReceipt] = useState<boolean>(false);
+  const [cmsSubTabRequest, setCmsSubTabRequest] = useState<{ tab: "whatsapp"; nonce: number } | null>(null);
 
   const hasAdminAccess = adminState === "claim" || adminState === "document";
 
@@ -1586,10 +1593,108 @@ export default function AdminPage() {
 
   // --- Orders helpers ---
 
+  function buildOrderReceiptFromTemplate(order: AdminOrder): string {
+    return renderWhatsAppReceipt(
+      {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        customerName: order.customerName,
+        contact: order.contact,
+        address: order.address,
+        notes: order.notes,
+        status: order.status,
+        subtotal: order.subtotal,
+        shippingFee: order.shippingFee,
+        codFee: order.codFee,
+        discountAmount: order.discountAmount,
+        grandTotal: order.grandTotal,
+        items: order.items.map((item) => ({
+          name: item.name,
+          variantTitle: item.variantTitle,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+        })),
+      },
+      {
+        storeName: cmsConfig.header.brandTitle || "NOOVYX",
+        greeting: cmsConfig.whatsappOrder?.greetingTemplate,
+        footer: cmsConfig.whatsappOrder?.footerTemplate,
+        paymentMethod: cmsConfig.whatsappOrder?.paymentMethodLabel,
+        receiptTemplate: cmsConfig.whatsappOrder?.receiptTemplate,
+      },
+    );
+  }
+
+  function openOrderReceiptModal(order: AdminOrder) {
+    setReceiptModalOrder(order);
+    setReceiptModalText(buildOrderReceiptFromTemplate(order));
+  }
+
+  async function handleSendEditedOrderReceipt() {
+    if (!receiptModalOrder || isSendingCustomReceipt) return;
+    if (!receiptModalText.trim()) {
+      showToast("error", "Receipt message cannot be empty.");
+      return;
+    }
+    setIsSendingCustomReceipt(true);
+    try {
+      const res = await fetch("/api/admin/orders/send-receipt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: receiptModalOrder.id,
+          customMessage: receiptModalText,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        provider?: string;
+        status?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        const hint =
+          data.status === "not_configured"
+            ? ' Use "Open in WhatsApp App" below or configure a WhatsApp provider in Homepage CMS.'
+            : "";
+        showToast("error", `${data.error || "Could not send WhatsApp receipt."}${hint}`);
+        return;
+      }
+      showToast(
+        "success",
+        `Edited WhatsApp receipt sent to ${receiptModalOrder.customerName} via ${data.provider}!`,
+      );
+      setReceiptModalOrder(null);
+    } catch {
+      showToast("error", "Network error while sending WhatsApp receipt.");
+    } finally {
+      setIsSendingCustomReceipt(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!receiptModalOrder) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setReceiptModalOrder(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [receiptModalOrder]);
+
   async function handleOrderStatus(orderId: string, status: OrderStatus) {
+    const previousOrder = orders.find((o) => o.id === orderId);
+    const shouldRefreshStock =
+      previousOrder &&
+      previousOrder.status !== status &&
+      (previousOrder.status === "cancelled" || status === "cancelled");
     try {
       await updateOrderStatus(orderId, status);
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+      if (shouldRefreshStock) {
+        await refreshProducts();
+      }
       showToast("success", `Order status updated to ${status}.`);
     } catch (error) {
       showToast("error", error instanceof Error ? error.message : "Could not update order.");
@@ -1598,6 +1703,7 @@ export default function AdminPage() {
 
   async function handleCancelOrder(orderId: string) {
     if (!window.confirm("Cancel this order and restore item stock? Order history will be preserved.")) return;
+    setCancellingOrderId(orderId);
     try {
       await updateOrderStatus(orderId, "cancelled", "Cancelled from Admin Panel");
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: "cancelled" } : o)));
@@ -1605,6 +1711,38 @@ export default function AdminPage() {
       showToast("success", "Order cancelled & inventory restored.");
     } catch (error) {
       showToast("error", error instanceof Error ? error.message : "Could not cancel order.");
+    } finally {
+      setCancellingOrderId(null);
+    }
+  }
+
+  async function handleDeleteOrder(order: AdminOrder) {
+    const restoreStock = order.status !== "cancelled";
+    const displayId = order.orderNumber || order.id;
+    const confirmMsg = restoreStock
+      ? `Permanently delete order #${displayId} (${order.customerName})?\n\nItem stock will be restored automatically and an audit snapshot will be saved. This cannot be undone.`
+      : `Permanently delete cancelled order #${displayId} (${order.customerName})?\n\nAn audit snapshot will be saved. This cannot be undone.`;
+    if (!window.confirm(confirmMsg)) return;
+    setDeletingOrderId(order.id);
+    try {
+      await deleteOrder(order.id, restoreStock);
+      setOrders((prev) => prev.filter((o) => o.id !== order.id));
+      if (receiptModalOrder?.id === order.id) {
+        setReceiptModalOrder(null);
+      }
+      if (restoreStock) {
+        await refreshProducts();
+      }
+      showToast(
+        "success",
+        restoreStock
+          ? `Order #${displayId} deleted & inventory restored.`
+          : `Order #${displayId} deleted.`,
+      );
+    } catch (error) {
+      showToast("error", error instanceof Error ? error.message : "Could not delete order.");
+    } finally {
+      setDeletingOrderId(null);
     }
   }
 
@@ -3186,6 +3324,22 @@ export default function AdminPage() {
                   )}
                 </button>
               ))}
+              <button
+                type="button"
+                className="ghost-button"
+                style={{
+                  padding: "6px 12px",
+                  fontSize: "0.78rem",
+                  borderColor: "rgba(52, 211, 153, 0.45)",
+                  color: "#34d399",
+                }}
+                onClick={() => {
+                  setCmsSubTabRequest({ tab: "whatsapp", nonce: Date.now() });
+                  setActiveTab("homepage");
+                }}
+              >
+                Edit Receipt Template
+              </button>
             </div>
           </div>
 
@@ -3285,23 +3439,34 @@ export default function AdminPage() {
                     </td>
                     <td data-label="Actions">
                       <div className="table-actions-cell">
-                        <a
+                        <button
                           className="table-clone-btn"
-                          href={buildWhatsAppUrl(order.contact, formatAdminOrderWhatsAppMessage(order))}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: "#34d399", borderColor: "rgba(52, 211, 153, 0.4)", textDecoration: "none" }}
-                          title={`Send order details to ${order.customerName} on WhatsApp`}
+                          type="button"
+                          onClick={() => openOrderReceiptModal(order)}
+                          style={{ color: "#34d399", borderColor: "rgba(52, 211, 153, 0.4)" }}
+                          title={`Edit and send WhatsApp receipt to ${order.customerName}`}
                         >
-                          WhatsApp
-                        </a>
+                          Edit Receipt
+                        </button>
                         <button
                           className="text-button"
                           type="button"
-                          disabled={order.status === "cancelled"}
+                          disabled={order.status === "cancelled" || cancellingOrderId === order.id}
                           onClick={() => handleCancelOrder(order.id)}
                         >
-                          {order.status === "cancelled" ? "Cancelled" : "Cancel Order"}
+                          {cancellingOrderId === order.id
+                            ? "Cancelling..."
+                            : order.status === "cancelled"
+                              ? "Cancelled"
+                              : "Cancel Order"}
+                        </button>
+                        <button
+                          className="table-delete-btn"
+                          type="button"
+                          disabled={deletingOrderId === order.id}
+                          onClick={() => handleDeleteOrder(order)}
+                        >
+                          {deletingOrderId === order.id ? "Deleting..." : "Delete"}
                         </button>
                       </div>
                     </td>
@@ -3331,7 +3496,143 @@ export default function AdminPage() {
           onToggleProductActive={toggleActive}
           onCompressImage={handleCmsImageUpload}
           showToast={showToast}
+          requestedSubTab={cmsSubTabRequest}
         />
+      )}
+
+      {/* MODAL: EDIT & SEND WHATSAPP RECEIPT FOR ORDER */}
+      {receiptModalOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit and Send WhatsApp Receipt"
+          onClick={() => setReceiptModalOrder(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(2, 6, 23, 0.84)",
+            backdropFilter: "blur(6px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "620px",
+              maxHeight: "92vh",
+              overflowY: "auto",
+              background: "#0a101e",
+              border: "1px solid rgba(0, 229, 255, 0.28)",
+              borderRadius: "12px",
+              padding: "22px",
+              boxShadow: "0 24px 60px rgba(0, 0, 0, 0.65)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+              <div>
+                <h3 style={{ margin: 0, color: "#f4f8ff", fontSize: "1.1rem" }}>
+                  Edit &amp; Send WhatsApp Receipt
+                </h3>
+                <p style={{ margin: "4px 0 0", color: "#9fb0cf", fontSize: "0.84rem" }}>
+                  #{receiptModalOrder.orderNumber || receiptModalOrder.id} · {receiptModalOrder.customerName} · {receiptModalOrder.contact}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => setReceiptModalOrder(null)}
+                aria-label="Close receipt editor"
+                style={{ padding: "4px 10px" }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <textarea
+              rows={13}
+              value={receiptModalText}
+              onChange={(e) => setReceiptModalText(e.target.value)}
+              maxLength={4000}
+              style={{
+                width: "100%",
+                padding: "12px",
+                borderRadius: "8px",
+                border: "1px solid rgba(0, 229, 255, 0.25)",
+                background: "#05070d",
+                color: "#e5eefc",
+                fontSize: "0.86rem",
+                lineHeight: 1.55,
+                fontFamily: "inherit",
+                resize: "vertical",
+              }}
+            />
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={isSendingCustomReceipt || !receiptModalText.trim()}
+                  onClick={() => void handleSendEditedOrderReceipt()}
+                  style={{ padding: "8px 14px", fontSize: "0.84rem" }}
+                >
+                  {isSendingCustomReceipt ? "Sending..." : "Send via WhatsApp API"}
+                </button>
+                <a
+                  className="table-clone-btn"
+                  href={buildWhatsAppUrl(receiptModalOrder.contact, receiptModalText)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    color: "#34d399",
+                    borderColor: "rgba(52, 211, 153, 0.45)",
+                    textDecoration: "none",
+                    padding: "8px 12px",
+                    display: "inline-flex",
+                    alignItems: "center",
+                  }}
+                >
+                  Open in WhatsApp App
+                </a>
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  style={{ padding: "8px 12px", fontSize: "0.82rem" }}
+                  onClick={() => copyToClipboard(receiptModalText, "Receipt text")}
+                >
+                  Copy Text
+                </button>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  style={{ padding: "8px 12px", fontSize: "0.82rem" }}
+                  onClick={() => setReceiptModalText(buildOrderReceiptFromTemplate(receiptModalOrder))}
+                >
+                  Reset to Template
+                </button>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  style={{ padding: "8px 12px", fontSize: "0.82rem" }}
+                  onClick={() => setReceiptModalOrder(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );

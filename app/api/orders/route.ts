@@ -392,6 +392,9 @@ export async function POST(req: NextRequest) {
             enabled: cmsConfig?.whatsappOrder?.enabled !== false,
             storeName: cmsConfig?.header?.brandTitle || "NOOVYX",
             greeting: cmsConfig?.whatsappOrder?.greetingTemplate,
+            footer: cmsConfig?.whatsappOrder?.footerTemplate,
+            paymentMethod: cmsConfig?.whatsappOrder?.paymentMethodLabel,
+            receiptTemplate: cmsConfig?.whatsappOrder?.receiptTemplate,
           },
         );
         whatsappReceiptStatus = receiptResult.status;

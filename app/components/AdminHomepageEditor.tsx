@@ -16,6 +16,15 @@ import {
   type SupportStripItemConfig,
   type CatalogCategoryItemConfig,
 } from "../../storefrontConfig";
+import {
+  DEFAULT_WHATSAPP_PAYMENT_METHOD,
+  DEFAULT_WHATSAPP_RECEIPT_FOOTER,
+  DEFAULT_WHATSAPP_RECEIPT_GREETING,
+  DEFAULT_WHATSAPP_RECEIPT_TEMPLATE,
+  SAMPLE_WHATSAPP_RECEIPT_ORDER,
+  WHATSAPP_RECEIPT_PLACEHOLDERS,
+  renderWhatsAppReceipt,
+} from "../../lib/whatsapp";
 import type { MenuTab } from "./SiteHeader";
 
 type CmsSubTab =
@@ -41,6 +50,7 @@ interface AdminHomepageEditorProps {
   onToggleProductActive: (product: Product) => Promise<void>;
   onCompressImage: (file: File, removeWhiteBg?: boolean) => Promise<string>;
   showToast: (type: "success" | "error", text: string) => void;
+  requestedSubTab?: { tab: CmsSubTab; nonce: number } | null;
 }
 
 function toCategoryTabId(label: string): string {
@@ -62,6 +72,7 @@ export function AdminHomepageEditor({
   onToggleProductActive,
   onCompressImage,
   showToast,
+  requestedSubTab,
 }: AdminHomepageEditorProps) {
   const liveCategories = useMemo(() => {
     const base = categories && categories.length > 0 ? categories : [...PRODUCT_CATEGORIES];
@@ -110,6 +121,12 @@ export function AdminHomepageEditor({
   const [isSendingWaTest, setIsSendingWaTest] = useState(false);
 
   useEffect(() => {
+    if (requestedSubTab?.tab) {
+      setSubTab(requestedSubTab.tab);
+    }
+  }, [requestedSubTab]);
+
+  useEffect(() => {
     if (subTab !== "whatsapp") return;
     let active = true;
     fetch("/api/admin/whatsapp-status")
@@ -150,6 +167,9 @@ export function AdminHomepageEditor({
           phoneNumber: waTestPhone.trim(),
           storeName: config.header.brandTitle || "NOOVYX",
           greeting: waCfg.greetingTemplate,
+          footer: waCfg.footerTemplate,
+          paymentMethod: waCfg.paymentMethodLabel,
+          receiptTemplate: waCfg.receiptTemplate,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; provider?: string };
@@ -3185,15 +3205,15 @@ export function AdminHomepageEditor({
 
             <div className="cms-grid-2" style={{ marginBottom: "16px" }}>
               <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
-                Receipt Intro / Thank-You Message
+                Receipt Intro / Greeting Message
                 <input
                   style={{ ...inputStyle, marginTop: "4px" }}
                   value={waCfg.greetingTemplate}
                   onChange={(e) => updateWhatsAppOrder({ greetingTemplate: e.target.value })}
-                  placeholder="Thank you for your order! Here is your official Noovyx order receipt:"
+                  placeholder={DEFAULT_WHATSAPP_RECEIPT_GREETING}
                 />
                 <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
-                  Shown near the top of the WhatsApp receipt sent to the customer.
+                  Inserted into <code>{"{{greeting}}"}</code> in the WhatsApp receipt sent to the customer.
                 </span>
               </label>
 
@@ -3209,6 +3229,122 @@ export function AdminHomepageEditor({
                   Used for the header/drawer WhatsApp support icon.
                 </span>
               </label>
+
+              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+                Payment Method Label
+                <input
+                  style={{ ...inputStyle, marginTop: "4px" }}
+                  value={waCfg.paymentMethodLabel ?? DEFAULT_WHATSAPP_PAYMENT_METHOD}
+                  onChange={(e) => updateWhatsAppOrder({ paymentMethodLabel: e.target.value })}
+                  placeholder={DEFAULT_WHATSAPP_PAYMENT_METHOD}
+                />
+                <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
+                  Inserted into <code>{"{{payment_method}}"}</code>.
+                </span>
+              </label>
+
+              <label style={{ fontSize: "0.84rem", color: "#cbd5e1" }}>
+                Receipt Footer / Closing Message
+                <input
+                  style={{ ...inputStyle, marginTop: "4px" }}
+                  value={waCfg.footerTemplate ?? DEFAULT_WHATSAPP_RECEIPT_FOOTER}
+                  onChange={(e) => updateWhatsAppOrder({ footerTemplate: e.target.value })}
+                  placeholder={DEFAULT_WHATSAPP_RECEIPT_FOOTER}
+                />
+                <span className="field-help" style={{ display: "block", marginTop: "6px" }}>
+                  Inserted into <code>{"{{footer}}"}</code> at the bottom of the receipt.
+                </span>
+              </label>
+            </div>
+
+            {/* Full Editable Receipt Template */}
+            <div
+              style={{
+                padding: "14px",
+                borderRadius: "10px",
+                background: "rgba(15, 23, 42, 0.75)",
+                border: "1px solid rgba(0, 229, 255, 0.18)",
+                marginBottom: "16px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
+                <strong style={{ color: "white", fontSize: "0.88rem" }}>
+                  Full WhatsApp Receipt Template
+                </strong>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    style={{ padding: "6px 12px", fontSize: "0.78rem" }}
+                    onClick={() => {
+                      updateWhatsAppOrder({
+                        greetingTemplate: DEFAULT_WHATSAPP_RECEIPT_GREETING,
+                        footerTemplate: DEFAULT_WHATSAPP_RECEIPT_FOOTER,
+                        paymentMethodLabel: DEFAULT_WHATSAPP_PAYMENT_METHOD,
+                        receiptTemplate: DEFAULT_WHATSAPP_RECEIPT_TEMPLATE,
+                      });
+                      showToast("success", "Receipt template reset to default.");
+                    }}
+                  >
+                    Reset to Default Template
+                  </button>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    disabled={isSaving}
+                    style={{ padding: "6px 14px", fontSize: "0.78rem" }}
+                    onClick={() => void onSave(config)}
+                  >
+                    {isSaving ? "Saving..." : "Save Receipt Template"}
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                rows={12}
+                style={{
+                  ...inputStyle,
+                  fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                  fontSize: "0.82rem",
+                  lineHeight: 1.5,
+                  resize: "vertical",
+                }}
+                value={waCfg.receiptTemplate ?? DEFAULT_WHATSAPP_RECEIPT_TEMPLATE}
+                onChange={(e) => updateWhatsAppOrder({ receiptTemplate: e.target.value })}
+                placeholder={DEFAULT_WHATSAPP_RECEIPT_TEMPLATE}
+              />
+
+              <div style={{ marginTop: "10px" }}>
+                <span className="field-help" style={{ display: "block", marginBottom: "6px" }}>
+                  Click a placeholder to append it to your template:
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                  {WHATSAPP_RECEIPT_PLACEHOLDERS.map((ph) => (
+                    <button
+                      key={ph.token}
+                      type="button"
+                      title={ph.label}
+                      onClick={() => {
+                        const current = waCfg.receiptTemplate ?? DEFAULT_WHATSAPP_RECEIPT_TEMPLATE;
+                        const sep = current && !current.endsWith("\n") && !current.endsWith(" ") ? " " : "";
+                        updateWhatsAppOrder({ receiptTemplate: `${current}${sep}${ph.token}` });
+                      }}
+                      style={{
+                        background: "rgba(0, 229, 255, 0.08)",
+                        border: "1px solid rgba(0, 229, 255, 0.25)",
+                        color: "var(--cyan)",
+                        borderRadius: "6px",
+                        padding: "3px 8px",
+                        fontSize: "0.74rem",
+                        cursor: "pointer",
+                        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                      }}
+                    >
+                      {ph.token}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* Send Test Receipt Tool */}
@@ -3265,7 +3401,13 @@ export function AdminHomepageEditor({
                   fontFamily: "inherit",
                 }}
               >
-                {`*${config.header.brandTitle || "NOOVYX"} — Order Receipt*\nOrder ID: *#NX-1042*\n\n${waCfg.greetingTemplate || "Thank you, Ahmed! Your order request has been received."}\n\n*Order Summary:*\n1. 1× KZ Gale (Type-C) — EGP 950\n\nSubtotal: EGP 950\n*Total: EGP 950*\nPayment Method: Cash on Delivery (COD)\n\n*Delivery Details:*\nName: Ahmed Hassan\nAddress: Cairo - Nasr City\n\nOur team will confirm stock and delivery timing with you shortly. Thank you for shopping with Noovyx!`}
+                {renderWhatsAppReceipt(SAMPLE_WHATSAPP_RECEIPT_ORDER, {
+                  storeName: config.header.brandTitle || "NOOVYX",
+                  greeting: waCfg.greetingTemplate,
+                  footer: waCfg.footerTemplate,
+                  paymentMethod: waCfg.paymentMethodLabel,
+                  receiptTemplate: waCfg.receiptTemplate,
+                })}
               </pre>
             </div>
           </div>

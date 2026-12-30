@@ -3,6 +3,12 @@ import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { getSupabaseBrowserClient } from "./lib/supabase/client";
 import { getDataBackendMode, getSupabasePublishableKey, getSupabaseUrl } from "./lib/supabase/env";
+import {
+  DEFAULT_WHATSAPP_PAYMENT_METHOD,
+  DEFAULT_WHATSAPP_RECEIPT_FOOTER,
+  DEFAULT_WHATSAPP_RECEIPT_GREETING,
+  DEFAULT_WHATSAPP_RECEIPT_TEMPLATE,
+} from "./lib/whatsapp";
 import type { MenuTab } from "./app/components/SiteHeader";
 
 export interface HeroSlideConfig {
@@ -71,6 +77,9 @@ export interface WhatsAppOrderConfig {
   showCheckoutButton: boolean;
   autoOpenAfterOrder: boolean;
   greetingTemplate: string;
+  footerTemplate?: string;
+  paymentMethodLabel?: string;
+  receiptTemplate?: string;
 }
 
 export interface SupportStripItemConfig {
@@ -560,7 +569,10 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
     showProductButton: false,
     showCheckoutButton: false,
     autoOpenAfterOrder: true,
-    greetingTemplate: "Thank you for your order! Here is your official Noovyx order receipt:",
+    greetingTemplate: DEFAULT_WHATSAPP_RECEIPT_GREETING,
+    footerTemplate: DEFAULT_WHATSAPP_RECEIPT_FOOTER,
+    paymentMethodLabel: DEFAULT_WHATSAPP_PAYMENT_METHOD,
+    receiptTemplate: DEFAULT_WHATSAPP_RECEIPT_TEMPLATE,
   },
   finalCta: {
     enabled: true,
@@ -843,8 +855,20 @@ export function mergeStorefrontConfig(raw: Record<string, unknown> | null | unde
       autoOpenAfterOrder: true,
       greetingTemplate:
         typeof r.whatsappOrder?.greetingTemplate === "string" && r.whatsappOrder.greetingTemplate.trim()
-          ? r.whatsappOrder.greetingTemplate.slice(0, 240)
+          ? r.whatsappOrder.greetingTemplate.slice(0, 500)
           : DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.greetingTemplate,
+      footerTemplate:
+        typeof r.whatsappOrder?.footerTemplate === "string"
+          ? r.whatsappOrder.footerTemplate.slice(0, 500)
+          : DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.footerTemplate,
+      paymentMethodLabel:
+        typeof r.whatsappOrder?.paymentMethodLabel === "string" && r.whatsappOrder.paymentMethodLabel.trim()
+          ? r.whatsappOrder.paymentMethodLabel.slice(0, 120)
+          : DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.paymentMethodLabel,
+      receiptTemplate:
+        typeof r.whatsappOrder?.receiptTemplate === "string" && r.whatsappOrder.receiptTemplate.trim()
+          ? r.whatsappOrder.receiptTemplate.slice(0, 3000)
+          : DEFAULT_STOREFRONT_CONFIG.whatsappOrder!.receiptTemplate,
     },
     supportStrip: {
       ...DEFAULT_STOREFRONT_CONFIG.supportStrip,
