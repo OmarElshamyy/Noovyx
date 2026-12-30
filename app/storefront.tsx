@@ -124,9 +124,15 @@ function unlockBodyScroll() {
 export function Storefront({
   initialCmsConfig,
   initialProducts,
+  initialSelectedProduct = null,
+  initialProductHeading,
+  initialProductHighlight,
 }: {
   initialCmsConfig?: StorefrontConfig;
   initialProducts?: Product[];
+  initialSelectedProduct?: Product | null;
+  initialProductHeading?: string;
+  initialProductHighlight?: string;
 } = {}) {
   const [activeCategory, setActiveCategory] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -144,7 +150,9 @@ export function Storefront({
   const { recentProducts, trackView } = useRecentlyViewed(catalogProducts);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(
+    () => initialSelectedProduct ?? null,
+  );
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>(undefined);
   const [heroImages, setHeroImages] = useState<string[]>([
     "/products/kz-castor-bass.png",
@@ -175,7 +183,7 @@ export function Storefront({
   }
 
   // Open a product directly when the page is loaded with a shareable #product-<slug> link
-  const deepLinkHandledRef = useRef(false);
+  const deepLinkHandledRef = useRef(Boolean(initialSelectedProduct));
   useEffect(() => {
     if (deepLinkHandledRef.current || typeof window === "undefined") return;
     const hash = window.location.hash;
@@ -654,6 +662,7 @@ export function Storefront({
         {/* 1. Hero Slideshow - Flagship Launch Carousel */}
         <HeroSlideshow
           heroConfig={cmsConfig.hero}
+          useH2Title={Boolean(initialSelectedProduct)}
           onSelectCategory={(cat) => {
             setActiveCategory(cat as ProductCategory | "All");
             document.getElementById("catalog")?.scrollIntoView({ behavior: "smooth" });
@@ -909,7 +918,12 @@ export function Storefront({
               setSelectedProduct(null);
               setSelectedVariantId(undefined);
             }}
+            openedFromProductRoute={Boolean(
+              initialSelectedProduct && selectedProduct.id === initialSelectedProduct.id,
+            )}
             product={selectedProduct}
+            seoHeading={initialProductHeading}
+            seoHighlight={initialProductHighlight}
           />
         ) : null}
       </main>
@@ -1407,11 +1421,17 @@ function ProductDetailsModal({
   initialVariantId,
   onAddToCart,
   onClose,
+  openedFromProductRoute = false,
+  seoHeading,
+  seoHighlight,
 }: {
   product: Product;
   initialVariantId?: string;
   onAddToCart: (product: Product, quantity?: number, variant?: ProductVariant) => void;
   onClose: () => void;
+  openedFromProductRoute?: boolean;
+  seoHeading?: string;
+  seoHighlight?: string;
 }) {
   const activeVariants = useMemo(() => getActiveVariants(product), [product]);
   const defaultVariant = useMemo(() => getDefaultVariant(product), [product]);
@@ -1458,7 +1478,9 @@ function ProductDetailsModal({
     if (closingRef.current) return;
     closingRef.current = true;
     setIsClosing(true);
-    if (window.location.hash.startsWith("#product-")) {
+    if (window.location.pathname.startsWith("/products/")) {
+      window.history.replaceState(window.history.state, "", "/");
+    } else if (window.location.hash.startsWith("#product-")) {
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
     }
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -1478,6 +1500,9 @@ function ProductDetailsModal({
 
   // History integration: phone / browser Back button closes the product instead of leaving the site
   useEffect(() => {
+    if (window.location.pathname.startsWith("/products/")) {
+      return;
+    }
     const url = `${window.location.pathname}${window.location.search}#product-${encodeURIComponent(product.slug || product.id)}`;
     if (!historyPushedRef.current) {
       window.history.pushState({ ...(window.history.state || {}), kzProductModal: true }, "", url);
@@ -1588,7 +1613,18 @@ function ProductDetailsModal({
             <ProductGallery product={product} variant={activeVariant} />
             <div className="purchase-panel">
               <p className="category-label">{product.category}</p>
-              <h2 id="pdm-product-title">{product.name}</h2>
+              {openedFromProductRoute ? (
+                <>
+                  <h1 id="pdm-product-title">{seoHeading || product.name}</h1>
+                  {seoHighlight ? (
+                    <p style={{ color: "#9fb0cf", fontSize: "0.92rem", margin: "4px 0 0" }}>
+                      {seoHighlight}
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                <h2 id="pdm-product-title">{product.name}</h2>
+              )}
               <strong className="detail-price">{formatCurrency(displayPrice)}</strong>
               <p className={stockAlert ? `detail-stock ${stockAlert.type}` : "detail-stock in"}>
                 {stockAlert ? stockAlert.label : "In stock"}

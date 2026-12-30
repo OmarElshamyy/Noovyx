@@ -7897,6 +7897,7 @@ a {
   gap: 14px !important;
 }
 
+.pdm-dialog .purchase-panel h1,
 .pdm-dialog .purchase-panel h2 {
   font-size: clamp(1.4rem, 2.6vw, 2.1rem) !important;
   line-height: 1.12 !important;
@@ -10338,7 +10339,9 @@ body {
   border: 1.5px solid var(--cyan) !important;
 }
 
+.purchase-panel h1,
 .purchase-panel h2,
+.pdm-dialog .purchase-panel h1,
 .pdm-dialog .purchase-panel h2 {
   font-size: clamp(1.6rem, 2.5vw, 2.15rem) !important;
   font-weight: 700 !important;
@@ -11858,7 +11861,9 @@ body {
     padding: 14px !important;
   }
 
+  .purchase-panel h1,
   .purchase-panel h2,
+  .pdm-dialog .purchase-panel h1,
   .pdm-dialog .purchase-panel h2 {
     font-size: 1.375rem !important;
   }

@@ -11,9 +11,11 @@ import {
 export function HeroSlideshow({
   onSelectCategory,
   heroConfig = DEFAULT_STOREFRONT_CONFIG.hero,
+  useH2Title = false,
 }: {
   onSelectCategory: (cat: string) => void;
   heroConfig?: StorefrontConfig["hero"];
+  useH2Title?: boolean;
 }) {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -56,7 +58,11 @@ export function HeroSlideshow({
           ) : null}
 
           {slide.tagline ? <p className="kz-hero-tagline">{slide.tagline}</p> : null}
-          <h1 className="kz-hero-title">{slide.title}</h1>
+          {useH2Title ? (
+            <h2 className="kz-hero-title">{slide.title}</h2>
+          ) : (
+            <h1 className="kz-hero-title">{slide.title}</h1>
+          )}
           <p className="kz-hero-desc">{slide.desc}</p>
 
           {Array.isArray(slide.features) && slide.features.length > 0 && (
