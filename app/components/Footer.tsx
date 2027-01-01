@@ -156,10 +156,10 @@ export function Footer({
         <div className="footer-links-col">
           <h4>Shop</h4>
           <ul>
-            <li><Link href="/#bestsellers">Best Sellers</Link></li>
-            <li><Link href="/#catalog">All Products</Link></li>
+            <li><Link href="/products">Products</Link></li>
+            <li><Link href="/collections">Collections</Link></li>
             <li><Link href="/category/gaming-iems">Gaming IEMs</Link></li>
-            <li><Link href="/#sound-finder">Find Ideal Earphones</Link></li>
+            <li><Link href="/category/iems">In-Ear Monitors</Link></li>
           </ul>
         </div>
         <div className="footer-links-col">
@@ -193,10 +193,10 @@ export function Footer({
         <div className="footer-links-col">
           <h4>Information</h4>
           <ul>
+            <li><Link href="/contact">Contact</Link></li>
             <li><Link href="/#guides">Audio Guides</Link></li>
             <li><Link href="/#faq">FAQ</Link></li>
-            <li><Link href="/#catalog">How to Order</Link></li>
-            <li><Link href="/#catalog">Cash on Delivery</Link></li>
+            <li><Link href="/#faq">Cash on Delivery</Link></li>
           </ul>
         </div>
       </div>

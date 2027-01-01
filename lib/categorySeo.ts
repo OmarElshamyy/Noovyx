@@ -13,10 +13,10 @@ export const CATEGORY_SEO_PAGES: CategorySeoConfig[] = [
     slug: "iems",
     filterValue: "IEMs",
     label: "IEMs",
-    title: "KZ & Hi-Fi In-Ear Monitors (IEMs) | Buy in Egypt | Noovyx",
+    title: "In-Ear Monitors (IEMs) in Egypt | Noovyx",
     heading: "In-Ear Monitors (IEMs) in Egypt",
     description:
-      "Shop authentic KZ In-Ear Monitors (IEMs) in Egypt: KZ Duonic, KZ Castor Pro 2, KZ AS16 Pro X, KZ D-Fi, KZ Gale & KZ EDX Pro X. Fast Cash on Delivery.",
+      "Authentic KZ In-Ear Monitors (IEMs) in Egypt: KZ Duonic, Castor Pro 2, AS16 Pro X, D-Fi, Gale & EDX Pro X. Inspected in Cairo with fast Cash on Delivery.",
     keywords: [
       "KZ IEM Egypt",
       "In-Ear Monitors Egypt",
@@ -37,10 +37,10 @@ export const CATEGORY_SEO_PAGES: CategorySeoConfig[] = [
     slug: "gaming-iems",
     filterValue: "gamers",
     label: "Gaming IEMs",
-    title: "Best Gaming IEMs in Egypt | Valorant & CS2 | Noovyx",
+    title: "Gaming IEMs in Egypt | Noovyx",
     heading: "Gaming In-Ear Monitors (IEMs) in Egypt",
     description:
-      "Find the best gaming IEMs in Egypt for Valorant, CS2 & FPS footsteps. Authentic KZ wired in-ear monitors with zero latency and Cash on Delivery.",
+      "In-ear monitors chosen for competitive play in Valorant & CS2 — precise footsteps, zero latency, and fast Cash on Delivery across Egypt.",
     keywords: [
       "Best Gaming IEM Egypt",
       "Gaming IEM Egypt",

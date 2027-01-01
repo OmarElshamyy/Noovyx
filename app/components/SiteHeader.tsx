@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import Link from "next/link";
+import { categoryLabelToSlug } from "../../lib/categorySeo";
 import type { Product } from "../../types";
 import { formatCurrency } from "../../products";
 import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "../../storefrontConfig";
@@ -13,6 +15,16 @@ function toCategorySlug(value: string): string {
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+function navTabToHref(tabId: string): string {
+  const key = toCategorySlug(tabId);
+  if (key === "all" || key === "products") return "/products";
+  if (key === "gamers" || key === "gaming" || key === "gaming-iems") return "/category/gaming-iems";
+  if (key === "collections") return "/collections";
+  if (key === "contact") return "/contact";
+  if (key === "accessories") return "/category/ear-tips";
+  return `/category/${encodeURIComponent(categoryLabelToSlug(tabId))}`;
 }
 
 interface SiteHeaderProps {
@@ -213,9 +225,9 @@ export function SiteHeader({
               </span>
             </button>
 
-            <a
+            <Link
               className="kz-brand"
-              href="#top"
+              href="/"
               aria-label="Noovyx Home"
               onClick={handleBrandSecretTap}
               onTouchStart={handleBrandHoldStart}
@@ -228,23 +240,56 @@ export function SiteHeader({
                 <span className="kz-brand-title">{headerConfig.brandTitle || "NOOVYX"}</span>
                 <span className="kz-brand-sub">{headerConfig.brandSub || "PRO AUDIO // EGYPT"}</span>
               </div>
-            </a>
+            </Link>
 
             <nav className="kz-desktop-nav" aria-label="Primary Navigation">
               {navLinks.map((item) => {
                 const isActive = activeTab === item.id;
+                const href = navTabToHref(item.id);
+                const isDedicatedPage = href === "/collections" || href === "/contact";
                 return (
-                  <button
+                  <Link
                     key={item.id}
-                    type="button"
+                    href={href}
                     className={`kz-nav-link ${isActive ? "active" : ""}`}
-                    onClick={() => onSelectTab(item.id)}
+                    onClick={(e) => {
+                      if (
+                        !isDedicatedPage &&
+                        typeof window !== "undefined" &&
+                        window.location.pathname === "/" &&
+                        !e.metaKey &&
+                        !e.ctrlKey &&
+                        !e.shiftKey &&
+                        e.button === 0
+                      ) {
+                        e.preventDefault();
+                        onSelectTab(item.id);
+                      }
+                    }}
                   >
                     <span>{item.label}</span>
                     {isActive && <span className="kz-nav-active-pill" />}
-                  </button>
+                  </Link>
                 );
               })}
+              {!navLinks.some(
+                (item) =>
+                  navTabToHref(item.id) === "/collections" ||
+                  item.label.trim().toLowerCase() === "collections",
+              ) && (
+                <Link href="/collections" className="kz-nav-link">
+                  <span>Collections</span>
+                </Link>
+              )}
+              {!navLinks.some(
+                (item) =>
+                  navTabToHref(item.id) === "/contact" ||
+                  item.label.trim().toLowerCase() === "contact",
+              ) && (
+                <Link href="/contact" className="kz-nav-link">
+                  <span>Contact</span>
+                </Link>
+              )}
             </nav>
 
             <div className="kz-header-right">

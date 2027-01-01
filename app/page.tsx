@@ -21,16 +21,8 @@ async function resolveActiveProducts(): Promise<Product[]> {
 
 export async function generateMetadata(): Promise<Metadata> {
   const activeProducts = await resolveActiveProducts();
-  const topNames = activeProducts
-    .slice(0, 6)
-    .map((p) => p.name.replace(/\s*\([^)]*\)\s*/g, " ").trim());
-
-  const dynamicList = topNames.slice(0, 4).join(", ");
-  const rawDescription = dynamicList
-    ? `Buy authentic KZ & Hi-Fi In-Ear Monitors (IEMs) in Egypt: ${dynamicList}. Inspected in Cairo with fast Cash on Delivery.`
-    : "Buy authentic KZ & Hi-Fi In-Ear Monitors (IEMs), Type-C DAC dongles, and upgrade cables in Egypt. Inspected in Cairo with fast Cash on Delivery.";
   const description =
-    rawDescription.length > 155 ? `${rawDescription.slice(0, 152)}...` : rawDescription;
+    "Egypt's specialist store for authentic KZ In-Ear Monitors (IEMs), gaming earphones & Hi-Fi audio gear. Inspected in Cairo with fast Cash on Delivery.";
 
   const dynamicKeywords = activeProducts.flatMap((p) => {
     const clean = p.name.replace(/\s*\([^)]*\)\s*/g, " ").trim();
@@ -43,8 +35,12 @@ export async function generateMetadata(): Promise<Metadata> {
     ];
   });
 
+  const homeTitle = "Noovyx: Gaming IEMs, KZ Earphones & Hi-Fi Audio in Egypt";
+
   return {
-    title: "Noovyx | Pro Audio, KZ IEMs & Hi-Fi DAC Store Egypt",
+    title: {
+      absolute: homeTitle,
+    },
     description,
     keywords: [
       "Noovyx",
@@ -69,7 +65,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: "website",
       url: "https://noovyx.com",
       siteName: "Noovyx",
-      title: "Noovyx | Pro Audio, KZ IEMs & Hi-Fi DAC Store Egypt",
+      title: homeTitle,
       description,
       locale: "en_EG",
       alternateLocale: ["ar_EG", "en_US"],
@@ -78,9 +74,15 @@ export async function generateMetadata(): Promise<Metadata> {
           url: "/opengraph-image",
           width: 1200,
           height: 630,
-          alt: "Noovyx — Pro Audio & IEM Store Egypt (noovyx.com)",
+          alt: "Noovyx — Gaming IEMs, KZ Earphones & Hi-Fi Audio in Egypt",
         },
       ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: homeTitle,
+      description,
+      images: ["/opengraph-image"],
     },
   };
 }
@@ -138,7 +140,8 @@ function buildStructuredData(
     "@type": "WebSite",
     "@id": `${baseUrl}/#website`,
     url: baseUrl,
-    name: "Noovyx | Pro Audio, KZ IEMs & Hi-Fi DAC Store Egypt",
+    name: "Noovyx",
+    alternateName: ["Noovyx Egypt", "noovyx.com", "نوفيكس"],
     publisher: {
       "@id": `${baseUrl}/#organization`,
     },
@@ -152,6 +155,39 @@ function buildStructuredData(
       "query-input": "required name=search_term_string",
     },
   };
+
+  const navigationSchemas = [
+    {
+      "@type": "SiteNavigationElement",
+      "@id": `${baseUrl}/#nav-products`,
+      name: "Products",
+      url: `${baseUrl}/products`,
+    },
+    {
+      "@type": "SiteNavigationElement",
+      "@id": `${baseUrl}/#nav-iems`,
+      name: "In-Ear Monitors",
+      url: `${baseUrl}/category/iems`,
+    },
+    {
+      "@type": "SiteNavigationElement",
+      "@id": `${baseUrl}/#nav-gaming-iems`,
+      name: "Gaming IEMs",
+      url: `${baseUrl}/category/gaming-iems`,
+    },
+    {
+      "@type": "SiteNavigationElement",
+      "@id": `${baseUrl}/#nav-collections`,
+      name: "Collections",
+      url: `${baseUrl}/collections`,
+    },
+    {
+      "@type": "SiteNavigationElement",
+      "@id": `${baseUrl}/#nav-contact`,
+      name: "Contact",
+      url: `${baseUrl}/contact`,
+    },
+  ];
 
   const itemListSchema = {
     "@type": "ItemList",
@@ -288,6 +324,7 @@ function buildStructuredData(
     "@graph": [
       onlineStoreSchema,
       websiteSchema,
+      ...navigationSchemas,
       itemListSchema,
       ...(faqSchema ? [faqSchema] : []),
     ],

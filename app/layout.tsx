@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL("https://noovyx.com"),
   title: {
-    default: "Noovyx | Pro Audio & IEM Store Egypt",
+    default: "Noovyx: Gaming IEMs, KZ Earphones & Hi-Fi Audio in Egypt",
     template: "%s | Noovyx",
   },
   description:
@@ -58,9 +58,9 @@ export const metadata: Metadata = {
     type: "website",
     url: "https://noovyx.com",
     siteName: "Noovyx",
-    title: "Noovyx | Pro Audio & IEM Store Egypt",
+    title: "Noovyx: Gaming IEMs, KZ Earphones & Hi-Fi Audio in Egypt",
     description:
-      "Authentic In-Ear Monitors (IEMs), portable Hi-Fi DACs, upgrade cables, and wireless audio gear delivered across Egypt with Cash on Delivery.",
+      "Egypt's specialist store for authentic KZ In-Ear Monitors (IEMs), gaming earphones & Hi-Fi audio gear. Inspected in Cairo with fast Cash on Delivery.",
     locale: "en_EG",
     alternateLocale: ["ar_EG", "en_US"],
     images: [
@@ -80,9 +80,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Noovyx | Pro Audio & IEM Store Egypt",
+    title: "Noovyx: Gaming IEMs, KZ Earphones & Hi-Fi Audio in Egypt",
     description:
-      "Authentic In-Ear Monitors (IEMs), portable DACs, upgrade cables, and wireless audio gear delivered across Egypt with Cash on Delivery.",
+      "Egypt's specialist store for authentic KZ In-Ear Monitors (IEMs), gaming earphones & Hi-Fi audio gear. Inspected in Cairo with fast Cash on Delivery.",
     images: ["/opengraph-image"],
   },
   category: "electronics",

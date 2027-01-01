@@ -8,6 +8,9 @@ export async function POST() {
     if (user && isAdmin) {
       revalidatePath("/", "layout");
       revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath("/collections");
+      revalidatePath("/contact");
       revalidatePath("/sitemap.xml");
       revalidatePath("/llms.txt");
       revalidatePath("/category/[slug]", "page");

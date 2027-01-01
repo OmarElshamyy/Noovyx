@@ -128,6 +128,7 @@ export function Storefront({
   initialSelectedProduct = null,
   initialProductHeading,
   initialProductHighlight,
+  scrollToCatalogOnLoad = false,
 }: {
   initialCmsConfig?: StorefrontConfig;
   initialProducts?: Product[];
@@ -135,6 +136,7 @@ export function Storefront({
   initialSelectedProduct?: Product | null;
   initialProductHeading?: string;
   initialProductHighlight?: string;
+  scrollToCatalogOnLoad?: boolean;
 } = {}) {
   const [activeCategory, setActiveCategory] = useState<string>(initialCategory || "All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -213,12 +215,15 @@ export function Storefront({
       document.getElementById("catalog")?.scrollIntoView({ behavior });
       return;
     }
-    if (initialCategory && initialCategory !== "All" && !initialSelectedProduct) {
+    if (
+      (scrollToCatalogOnLoad || (initialCategory && initialCategory !== "All")) &&
+      !initialSelectedProduct
+    ) {
       window.setTimeout(() => {
         document.getElementById("catalog")?.scrollIntoView({ behavior });
       }, 120);
     }
-  }, [initialCategory, initialSelectedProduct]);
+  }, [initialCategory, initialSelectedProduct, scrollToCatalogOnLoad]);
 
 
   const filteredProducts = useMemo(() => {
