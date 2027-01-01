@@ -1,0 +1,57 @@
+services:
+  waha:
+    container_name: noovyx-waha
+    image: devlikeapro/waha:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3000"
+    env_file:
+      - .env.waha
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WHATSAPP_API_PORT: "3000"
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WAHA_PRINT_QR: "false"
+      WAHA_LOG_LEVEL: "warn"
+      WAHA_DASHBOARD_ENABLED: "true"
+    volumes:
+      - waha_sessions:/app/.sessions
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - waha_internal
+
+  waha-tunnel:
+    container_name: noovyx-waha-tunnel
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      - waha
+    # Quick Tunnel (temporary URL). For a permanent domain URL (e.g. waha.noovyx.com),
+    # set CLOUDFLARE_TUNNEL_TOKEN in .env.waha and swap the command below:
+    # command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    command: tunnel --no-autoupdate --url http://waha:3000
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    networks:
+      - waha_internal
+
+networks:
+  waha_internal:
+    driver: bridge
+
+volumes:
+  waha_sessions:

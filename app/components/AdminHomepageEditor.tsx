@@ -115,8 +115,13 @@ export function AdminHomepageEditor({
   const [waServerStatus, setWaServerStatus] = useState<{
     loaded: boolean;
     configured: boolean;
+    healthy: boolean;
     providerLabel: string;
-  }>({ loaded: false, configured: false, providerLabel: "Checking..." });
+    sessionStatus?: string;
+    accountPhoneMasked?: string;
+    detail?: string;
+  }>({ loaded: false, configured: false, healthy: false, providerLabel: "Checking..." });
+  const [isCheckingWaStatus, setIsCheckingWaStatus] = useState(false);
   const [waTestPhone, setWaTestPhone] = useState("");
   const [isSendingWaTest, setIsSendingWaTest] = useState(false);
 
@@ -126,31 +131,54 @@ export function AdminHomepageEditor({
     }
   }, [requestedSubTab]);
 
+  async function refreshWhatsAppStatus() {
+    setIsCheckingWaStatus(true);
+    try {
+      const res = await fetch("/api/admin/whatsapp-status", { cache: "no-store" });
+      const data = res.ok
+        ? ((await res.json()) as {
+            configured?: boolean;
+            healthy?: boolean;
+            providerLabel?: string;
+            sessionStatus?: string;
+            accountPhoneMasked?: string;
+            detail?: string;
+          })
+        : null;
+      if (data) {
+        setWaServerStatus({
+          loaded: true,
+          configured: Boolean(data.configured),
+          healthy: Boolean(data.healthy),
+          providerLabel: data.providerLabel || "Not configured",
+          sessionStatus: data.sessionStatus,
+          accountPhoneMasked: data.accountPhoneMasked,
+          detail: data.detail,
+        });
+      } else {
+        setWaServerStatus({
+          loaded: true,
+          configured: false,
+          healthy: false,
+          providerLabel: "Not configured",
+        });
+      }
+    } catch {
+      setWaServerStatus({
+        loaded: true,
+        configured: false,
+        healthy: false,
+        providerLabel: "Not configured",
+        detail: "Could not check WhatsApp server status.",
+      });
+    } finally {
+      setIsCheckingWaStatus(false);
+    }
+  }
+
   useEffect(() => {
     if (subTab !== "whatsapp") return;
-    let active = true;
-    fetch("/api/admin/whatsapp-status")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { configured?: boolean; providerLabel?: string } | null) => {
-        if (!active) return;
-        if (data) {
-          setWaServerStatus({
-            loaded: true,
-            configured: Boolean(data.configured),
-            providerLabel: data.providerLabel || "Not configured",
-          });
-        } else {
-          setWaServerStatus({ loaded: true, configured: false, providerLabel: "Not configured" });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setWaServerStatus({ loaded: true, configured: false, providerLabel: "Not configured" });
-        }
-      });
-    return () => {
-      active = false;
-    };
+    void refreshWhatsAppStatus();
   }, [subTab]);
 
   async function handleSendWhatsAppTest() {
@@ -3143,12 +3171,18 @@ export function AdminHomepageEditor({
                 padding: "12px 14px",
                 borderRadius: "10px",
                 marginBottom: "16px",
-                background: waServerStatus.configured
-                  ? "rgba(16, 185, 129, 0.12)"
-                  : "rgba(245, 158, 11, 0.1)",
-                border: waServerStatus.configured
-                  ? "1px solid rgba(52, 211, 153, 0.4)"
-                  : "1px solid rgba(245, 158, 11, 0.38)",
+                background:
+                  waServerStatus.configured && waServerStatus.healthy
+                    ? "rgba(16, 185, 129, 0.12)"
+                    : waServerStatus.configured && !waServerStatus.healthy
+                      ? "rgba(239, 68, 68, 0.12)"
+                      : "rgba(245, 158, 11, 0.1)",
+                border:
+                  waServerStatus.configured && waServerStatus.healthy
+                    ? "1px solid rgba(52, 211, 153, 0.4)"
+                    : waServerStatus.configured && !waServerStatus.healthy
+                      ? "1px solid rgba(248, 113, 113, 0.45)"
+                      : "1px solid rgba(245, 158, 11, 0.38)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -3157,17 +3191,40 @@ export function AdminHomepageEditor({
               }}
             >
               <div>
-                <strong style={{ color: waServerStatus.configured ? "#34d399" : "#fbbf24", fontSize: "0.88rem" }}>
-                  {waServerStatus.configured
-                    ? `✓ Connected: ${waServerStatus.providerLabel}`
-                    : "⚠ Server WhatsApp Provider Not Configured Yet"}
+                <strong
+                  style={{
+                    color:
+                      waServerStatus.configured && waServerStatus.healthy
+                        ? "#34d399"
+                        : waServerStatus.configured && !waServerStatus.healthy
+                          ? "#f87171"
+                          : "#fbbf24",
+                    fontSize: "0.88rem",
+                  }}
+                >
+                  {waServerStatus.configured && waServerStatus.healthy
+                    ? `✓ Connected & Ready: ${waServerStatus.providerLabel}${waServerStatus.sessionStatus ? ` (${waServerStatus.sessionStatus})` : ""}${waServerStatus.accountPhoneMasked ? ` · ${waServerStatus.accountPhoneMasked}` : ""}`
+                    : waServerStatus.configured && !waServerStatus.healthy
+                      ? `⚠ Gateway Attention Needed: ${waServerStatus.providerLabel}${waServerStatus.sessionStatus ? ` (${waServerStatus.sessionStatus})` : ""}`
+                      : `⚠ ${waServerStatus.providerLabel !== "Not configured" && waServerStatus.providerLabel !== "Checking..." ? waServerStatus.providerLabel : "Server WhatsApp Provider Not Configured Yet"}`}
                 </strong>
                 <p className="field-help" style={{ margin: "4px 0 0" }}>
-                  {waServerStatus.configured
-                    ? "Your server is ready to send automated WhatsApp order receipts to customers upon order submission."
-                    : "Add credentials for ONE supported provider in your Vercel Project Environment Variables, then redeploy:"}
+                  {waServerStatus.detail
+                    ? waServerStatus.detail
+                    : waServerStatus.configured && waServerStatus.healthy
+                      ? "Your server is ready to send automated WhatsApp order receipts to customers upon order submission."
+                      : "Add credentials for ONE supported provider in your Vercel Project Environment Variables, then redeploy:"}
                 </p>
               </div>
+              <button
+                type="button"
+                className="ghost-button"
+                disabled={isCheckingWaStatus}
+                onClick={() => void refreshWhatsAppStatus()}
+                style={{ fontSize: "0.78rem", padding: "6px 12px" }}
+              >
+                {isCheckingWaStatus ? "Checking..." : "Recheck Connection"}
+              </button>
             </div>
 
             {!waServerStatus.configured && (
@@ -3186,7 +3243,7 @@ export function AdminHomepageEditor({
               >
                 <div>
                   <strong style={{ color: "#34d399" }}>Option A — WAHA Self-Hosted ($0/month):</strong>{" "}
-                  <code>WAHA_API_URL</code>, <code>WAHA_API_KEY</code> (optional: <code>WAHA_SESSION</code>, default <code>default</code>)
+                  <code>WAHA_API_URL</code> (HTTPS required), <code>WAHA_API_KEY</code> (required), <code>WAHA_SESSION</code>
                 </div>
                 <div>
                   <strong style={{ color: "#34d399" }}>Option B — Evolution API Self-Hosted ($0/month):</strong>{" "}

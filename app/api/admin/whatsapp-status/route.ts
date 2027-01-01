@@ -1,9 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedServerUser } from "../../../../lib/supabase/server";
 import {
-  getConfiguredWhatsAppProvider,
+  checkWhatsAppProviderHealth,
   sendWhatsAppOrderReceipt,
 } from "../../../../lib/whatsappServer";
+
+const TEST_SEND_WINDOW_MS = 5 * 60 * 1000;
+const TEST_SEND_MAX_PER_WINDOW = 5;
+const adminTestSendLog = new Map<string, number[]>();
+
+function checkAdminTestRateLimit(adminKey: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const cutoff = now - TEST_SEND_WINDOW_MS;
+  const recent = (adminTestSendLog.get(adminKey) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= TEST_SEND_MAX_PER_WINDOW) {
+    const oldest = recent[0] || now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + TEST_SEND_WINDOW_MS - now) / 1000));
+    adminTestSendLog.set(adminKey, recent);
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  adminTestSendLog.set(adminKey, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
 
 export async function GET() {
   const { isAdmin } = await getAuthenticatedServerUser().catch(() => ({
@@ -16,16 +35,14 @@ export async function GET() {
     return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
   }
 
-  const status = getConfiguredWhatsAppProvider();
-  return NextResponse.json({
-    configured: status.configured,
-    provider: status.provider,
-    providerLabel: status.providerLabel,
+  const health = await checkWhatsAppProviderHealth();
+  return NextResponse.json(health, {
+    headers: { "Cache-Control": "no-store" },
   });
 }
 
 export async function POST(req: NextRequest) {
-  const { isAdmin } = await getAuthenticatedServerUser().catch(() => ({
+  const { user, isAdmin } = await getAuthenticatedServerUser().catch(() => ({
     supabase: null,
     user: null,
     isAdmin: false,
@@ -33,6 +50,14 @@ export async function POST(req: NextRequest) {
 
   if (!isAdmin) {
     return NextResponse.json({ error: "Admin authentication required." }, { status: 401 });
+  }
+
+  const rl = checkAdminTestRateLimit(user?.id || "admin");
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Too many test receipts sent. Please wait ${rl.retryAfterSec}s before trying again.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
   }
 
   let body: {

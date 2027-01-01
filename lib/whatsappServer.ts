@@ -11,6 +11,62 @@ export type WhatsAppSendResult = {
   error?: string;
 };
 
+export type WhatsAppProviderHealth = {
+  configured: boolean;
+  provider: WhatsAppProviderName | null;
+  providerLabel: string;
+  healthy: boolean;
+  sessionStatus?: string;
+  accountPhoneMasked?: string;
+  detail?: string;
+};
+
+function sanitizeProviderError(raw: string): string {
+  const cleaned = String(raw || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.slice(0, 180) || "Upstream provider returned an error.";
+}
+
+function maskPhoneDigits(digits: string): string {
+  const clean = String(digits || "").replace(/[^0-9]/g, "");
+  if (clean.length <= 4) return clean ? "***" : "";
+  return `${clean.slice(0, 4)}***${clean.slice(-2)}`;
+}
+
+function validateWahaBaseUrl(
+  raw: string,
+): { ok: true; baseUrl: string } | { ok: false; reason: string } {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) {
+    return { ok: false, reason: "WAHA_API_URL is empty." };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "WAHA_API_URL is not a valid URL." };
+  }
+
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: "WAHA_API_URL must not contain embedded credentials." };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === "169.254.169.254" || host === "0.0.0.0" || host === "[::]") {
+    return { ok: false, reason: "WAHA_API_URL points to a blocked internal address." };
+  }
+
+  const isLocalhost = host === "localhost" || host === "127.0.0.1";
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocalhost)) {
+    return { ok: false, reason: "WAHA_API_URL must use HTTPS (HTTP is only allowed for localhost)." };
+  }
+
+  const normalizedPath = parsed.pathname.replace(/\/+$/, "");
+  return { ok: true, baseUrl: `${parsed.origin}${normalizedPath}` };
+}
+
 export function getConfiguredWhatsAppProvider(): {
   configured: boolean;
   provider: WhatsAppProviderName | null;
@@ -19,7 +75,9 @@ export function getConfiguredWhatsAppProvider(): {
   if (process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() && process.env.WHATSAPP_ACCESS_TOKEN?.trim()) {
     return { configured: true, provider: "meta", providerLabel: "Meta WhatsApp Cloud API" };
   }
-  if (process.env.WAHA_API_URL?.trim()) {
+  const wahaUrl = process.env.WAHA_API_URL?.trim();
+  const wahaKey = process.env.WAHA_API_KEY?.trim();
+  if (wahaUrl && wahaKey && validateWahaBaseUrl(wahaUrl).ok) {
     return { configured: true, provider: "waha", providerLabel: "WAHA Self-Hosted WhatsApp" };
   }
   if (
@@ -132,38 +190,242 @@ async function sendViaMetaCloudApi(
 }
 
 async function sendViaWaha(toDigits: string, message: string): Promise<WhatsAppSendResult> {
-  const baseUrl = process.env.WAHA_API_URL!.trim().replace(/\/+$/, "");
-  const apiKey = process.env.WAHA_API_KEY?.trim();
-  const session = process.env.WAHA_SESSION?.trim() || "default";
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  if (apiKey) {
-    headers["X-Api-Key"] = apiKey;
+  const urlCheck = validateWahaBaseUrl(process.env.WAHA_API_URL || "");
+  if (!urlCheck.ok) {
+    return {
+      status: "failed",
+      provider: "waha",
+      error: urlCheck.reason,
+    };
   }
 
-  const res = await fetch(`${baseUrl}/api/sendText`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      session,
-      chatId: `${toDigits}@c.us`,
-      text: message,
-    }),
-    signal: AbortSignal.timeout(8000),
+  const apiKey = process.env.WAHA_API_KEY?.trim();
+  if (!apiKey) {
+    return {
+      status: "failed",
+      provider: "waha",
+      error: "WAHA_API_KEY is required and not configured.",
+    };
+  }
+
+  const baseUrl = urlCheck.baseUrl;
+  const session = process.env.WAHA_SESSION?.trim() || "default";
+  const authHeaders: Record<string, string> = {
+    "X-Api-Key": apiKey,
+  };
+
+  // Anti-ban check: skip sending when the recipient phone is not registered on WhatsApp
+  let chatId = `${toDigits}@c.us`;
+  try {
+    const checkRes = await fetch(
+      `${baseUrl}/api/contacts/check-exists?phone=${encodeURIComponent(toDigits)}&session=${encodeURIComponent(session)}`,
+      {
+        method: "GET",
+        headers: authHeaders,
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+
+    if (checkRes.status === 401 || checkRes.status === 403) {
+      return {
+        status: "failed",
+        provider: "waha",
+        error: "WAHA authentication failed (check WAHA_API_KEY).",
+      };
+    }
+
+    if (checkRes.ok) {
+      const checkData = (await checkRes.json().catch(() => null)) as {
+        numberExists?: boolean;
+        chatId?: string;
+      } | null;
+      if (checkData && checkData.numberExists === false) {
+        return {
+          status: "failed",
+          provider: "waha",
+          error: "Recipient phone number is not registered on WhatsApp.",
+        };
+      }
+      if (checkData?.chatId) {
+        chatId = checkData.chatId;
+      }
+    }
+  } catch {
+    // If check-exists times out transiently, continue to sendText below
+  }
+
+  const payload = JSON.stringify({
+    session,
+    chatId,
+    text: message,
+    linkPreview: false,
   });
+
+  const postSend = () =>
+    fetch(`${baseUrl}/api/sendText`, {
+      method: "POST",
+      headers: {
+        ...authHeaders,
+        "Content-Type": "application/json",
+      },
+      body: payload,
+      signal: AbortSignal.timeout(8000),
+    });
+
+  let res: Response | null = null;
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await postSend();
+      if (res.ok || ![502, 503, 504].includes(res.status) || attempt === 1) {
+        break;
+      }
+    } catch (err) {
+      lastError = err;
+      if (attempt === 1) {
+        throw err;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  }
+
+  if (!res) {
+    throw lastError instanceof Error ? lastError : new Error("Failed to contact WAHA gateway.");
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
     return {
       status: "failed",
       provider: "waha",
-      error: `WAHA ${res.status}: ${errText.slice(0, 200)}`,
+      error: `WAHA ${res.status}: ${sanitizeProviderError(errText)}`,
     };
   }
 
   return { status: "sent", provider: "waha" };
+}
+
+export async function checkWhatsAppProviderHealth(): Promise<WhatsAppProviderHealth> {
+  const providerInfo = getConfiguredWhatsAppProvider();
+  if (!providerInfo.configured || !providerInfo.provider) {
+    const rawWahaUrl = process.env.WAHA_API_URL?.trim();
+    const rawWahaKey = process.env.WAHA_API_KEY?.trim();
+    if (rawWahaUrl && !rawWahaKey) {
+      return {
+        configured: false,
+        provider: null,
+        providerLabel: "WAHA misconfigured",
+        healthy: false,
+        detail: "WAHA_API_KEY is required for secure WAHA connections.",
+      };
+    }
+    if (rawWahaUrl) {
+      const check = validateWahaBaseUrl(rawWahaUrl);
+      if (!check.ok) {
+        return {
+          configured: false,
+          provider: null,
+          providerLabel: "WAHA misconfigured",
+          healthy: false,
+          detail: check.reason,
+        };
+      }
+    }
+    return {
+      configured: false,
+      provider: null,
+      providerLabel: "Not configured",
+      healthy: false,
+    };
+  }
+
+  if (providerInfo.provider !== "waha") {
+    return {
+      ...providerInfo,
+      healthy: true,
+      detail: "Provider environment variables are configured.",
+    };
+  }
+
+  const urlCheck = validateWahaBaseUrl(process.env.WAHA_API_URL || "");
+  const apiKey = process.env.WAHA_API_KEY?.trim() || "";
+  const session = process.env.WAHA_SESSION?.trim() || "default";
+
+  if (!urlCheck.ok || !apiKey) {
+    return {
+      ...providerInfo,
+      healthy: false,
+      sessionStatus: "MISCONFIGURED",
+      detail: !urlCheck.ok ? urlCheck.reason : "WAHA_API_KEY is missing.",
+    };
+  }
+
+  try {
+    const res = await fetch(
+      `${urlCheck.baseUrl}/api/sessions/${encodeURIComponent(session)}`,
+      {
+        method: "GET",
+        headers: {
+          "X-Api-Key": apiKey,
+        },
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ...providerInfo,
+        healthy: false,
+        sessionStatus: "UNAUTHORIZED",
+        detail: "WAHA rejected X-Api-Key (verify WAHA_API_KEY in Vercel).",
+      };
+    }
+
+    if (res.status === 404) {
+      return {
+        ...providerInfo,
+        healthy: false,
+        sessionStatus: "NOT_FOUND",
+        detail: `WAHA session "${session}" not found (verify WAHA_SESSION in Vercel).`,
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ...providerInfo,
+        healthy: false,
+        sessionStatus: `HTTP_${res.status}`,
+        detail: `WAHA returned HTTP ${res.status} while checking session health.`,
+      };
+    }
+
+    const data = (await res.json().catch(() => ({}))) as {
+      status?: string;
+      me?: { id?: string };
+    };
+    const sessionStatus = data.status || "UNKNOWN";
+    const healthy = sessionStatus === "WORKING";
+    const rawPhone = data.me?.id ? String(data.me.id).split("@")[0] : "";
+    const accountPhoneMasked = rawPhone ? maskPhoneDigits(rawPhone) : undefined;
+
+    return {
+      ...providerInfo,
+      healthy,
+      sessionStatus,
+      accountPhoneMasked,
+      detail: healthy
+        ? "WAHA gateway reachable and session is WORKING."
+        : `WAHA reachable, but session status is ${sessionStatus}.`,
+    };
+  } catch {
+    return {
+      ...providerInfo,
+      healthy: false,
+      sessionStatus: "UNREACHABLE",
+      detail: "Could not reach WAHA gateway URL (verify tunnel & PC are online).",
+    };
+  }
 }
 
 async function sendViaEvolution(toDigits: string, message: string): Promise<WhatsAppSendResult> {
