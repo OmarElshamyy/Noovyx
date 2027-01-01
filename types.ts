@@ -43,6 +43,7 @@ export type Product = {
   hasVariants?: boolean;
   variants?: ProductVariant[];
   featured: boolean;
+  updatedAt?: string;
 };
 
 export type CartItem = {

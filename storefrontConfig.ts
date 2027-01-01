@@ -1141,7 +1141,14 @@ export async function saveStorefrontConfig(config: StorefrontConfig): Promise<vo
       }
 
       if (typeof window !== "undefined") {
-        fetch("/api/revalidate", { method: "POST" }).catch(() => {});
+        fetch("/api/revalidate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            paths: ["/", "/products", "/collections", "/contact"],
+            reason: "cms-config-save",
+          }),
+        }).catch(() => {});
       }
 
       if (mode === "supabase") {

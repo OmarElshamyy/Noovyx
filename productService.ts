@@ -91,6 +91,15 @@ function categoryFromRow(categoryId: unknown, label?: unknown): ProductCategory 
   return CATEGORY_ID_TO_LABEL[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : "IEMs");
 }
 
+function triggerStorefrontRevalidate(paths: string[], reason: string) {
+  if (typeof window === "undefined") return;
+  fetch("/api/revalidate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths, reason }),
+  }).catch(() => {});
+}
+
 function getSupabaseReadClient() {
   if (typeof window !== "undefined") {
     return getSupabaseBrowserClient();
@@ -172,6 +181,7 @@ function mapSupabaseProductRow(row: Record<string, unknown>): Product {
     hasVariants: variants.length > 0,
     variants: variants.length > 0 ? variants : undefined,
     featured: Boolean(row.featured),
+    updatedAt: cleanText(row.updated_at) || undefined,
   };
 }
 
@@ -455,7 +465,7 @@ export async function getPublicProducts(): Promise<Product[]> {
       const { data, error } = await supabase
         .from("products")
         .select(
-          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, image_urls, stock_quantity, in_stock, is_active, position)",
+          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, updated_at, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, image_urls, stock_quantity, in_stock, is_active, position)",
         )
         .eq("is_active", true)
         .eq("is_archived", false)
@@ -509,7 +519,7 @@ export async function getAdminProducts(): Promise<Product[]> {
       const { data, error } = await supabase
         .from("products")
         .select(
-          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, image_urls, stock_quantity, in_stock, is_active, position)",
+          "id, slug, name, category_id, price, compare_at_price, image, description, specs, has_variants, stock_quantity, low_stock_threshold, in_stock, is_active, is_archived, featured, sort_order, updated_at, categories(label), product_images(url, position), product_variants(id, product_id, sku, title, options, price_override, image_urls, stock_quantity, in_stock, is_active, position)",
         )
         .eq("is_archived", false)
         .order("sort_order", { ascending: true })
@@ -873,9 +883,15 @@ export async function saveProduct(product: Product): Promise<void> {
       }
     }
 
-    if (typeof window !== "undefined") {
-      fetch("/api/revalidate", { method: "POST" }).catch(() => {});
-    }
+    triggerStorefrontRevalidate(
+      [
+        "/",
+        "/products",
+        `/products/${encodeURIComponent(String(plain.slug || productId))}`,
+        `/category/${encodeURIComponent(slugifyCategoryId(product.category))}`,
+      ],
+      "product-save",
+    );
 
     if (mode === "supabase") {
       return;
@@ -1039,9 +1055,7 @@ export async function deleteProduct(productId: string): Promise<void> {
       }
     }
 
-    if (typeof window !== "undefined") {
-      fetch("/api/revalidate", { method: "POST" }).catch(() => {});
-    }
+    triggerStorefrontRevalidate(["/", "/products", "/collections"], "product-delete");
 
     if (mode === "supabase") {
       return;
@@ -1149,9 +1163,10 @@ export async function saveCategory(input: {
       throw new Error(`Failed to save category "${label}": ${error.message}`);
     }
 
-    if (typeof window !== "undefined") {
-      fetch("/api/revalidate", { method: "POST" }).catch(() => {});
-    }
+    triggerStorefrontRevalidate(
+      ["/", "/collections", `/category/${encodeURIComponent(id)}`],
+      "category-save",
+    );
   }
 
   return {
@@ -1203,8 +1218,6 @@ export async function deleteCategory(categoryId: string): Promise<void> {
       throw new Error(`Failed to delete category: ${error.message}`);
     }
 
-    if (typeof window !== "undefined") {
-      fetch("/api/revalidate", { method: "POST" }).catch(() => {});
-    }
+    triggerStorefrontRevalidate(["/", "/collections"], "category-delete");
   }
 }

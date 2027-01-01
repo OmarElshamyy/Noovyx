@@ -29,9 +29,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           : `${baseUrl}${img.startsWith("/") ? "" : "/"}${img}`,
       );
 
+    const productLastMod =
+      product.updatedAt && !Number.isNaN(Date.parse(product.updatedAt))
+        ? new Date(product.updatedAt)
+        : lastModified;
+
     return {
       url: `${baseUrl}/products/${encodeURIComponent(product.slug || product.id)}`,
-      lastModified,
+      lastModified: productLastMod,
       changeFrequency: "daily",
       priority: 0.9,
       ...(absImages.length > 0 ? { images: absImages } : {}),

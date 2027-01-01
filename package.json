@@ -14,7 +14,11 @@
         "etl:backup": "tsx scripts/etl/backup-firebase.ts",
         "etl:seed": "tsx scripts/etl/seed-catalog.ts --dry-run",
         "etl:dry-run": "tsx scripts/etl/migrate-to-supabase.ts --dry-run",
-        "etl:delta": "tsx scripts/etl/export-supabase-delta.ts --dry-run"
+        "etl:delta": "tsx scripts/etl/export-supabase-delta.ts --dry-run",
+        "gsc:status": "tsx scripts/gsc.ts status",
+        "gsc:sync": "tsx scripts/gsc.ts sync",
+        "gsc:report": "tsx scripts/gsc.ts report",
+        "gsc:inspect": "tsx scripts/gsc.ts inspect"
     },
     "dependencies": {
         "@supabase/ssr": "^0.12.7",

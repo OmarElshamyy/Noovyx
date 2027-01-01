@@ -46,9 +46,10 @@ import {
   type StorefrontConfig,
 } from "../../storefrontConfig";
 import { AdminHomepageEditor } from "../components/AdminHomepageEditor";
+import { AdminGscPanel } from "../components/AdminGscPanel";
 import { buildWhatsAppUrl, renderWhatsAppReceipt } from "../../lib/whatsapp";
 
-type AdminTab = "homepage" | "catalog" | "quick-add" | "bulk" | "orders";
+type AdminTab = "homepage" | "catalog" | "quick-add" | "bulk" | "orders" | "seo";
 
 type ToastMessage = {
   type: "idle" | "success" | "error";
@@ -2245,6 +2246,17 @@ export default function AdminPage() {
           <span>Orders</span>
           <span className="tab-badge">{orderStats.new > 0 ? `${orderStats.new} new` : orderStats.total}</span>
         </button>
+        <button
+          className={`admin-nav-tab ${activeTab === "seo" ? "active" : ""}`}
+          type="button"
+          onClick={() => setActiveTab("seo")}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <span>SEO &amp; Google</span>
+        </button>
       </nav>
 
       {/* Stats Ribbon */}
@@ -3498,6 +3510,11 @@ export default function AdminPage() {
           showToast={showToast}
           requestedSubTab={cmsSubTabRequest}
         />
+      )}
+
+      {/* TAB: GOOGLE SEARCH CONSOLE & INDEXNOW AUTOMATION */}
+      {activeTab === "seo" && (
+        <AdminGscPanel products={products} showToast={showToast} />
       )}
 
       {/* MODAL: EDIT & SEND WHATSAPP RECEIPT FOR ORDER */}
